@@ -15,7 +15,7 @@ app = dash.Dash(
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000")
 METRICS_PATH = Path(__file__).resolve().parent.parent / "model_metrics.json"
-
+EMAIL_METRICS_PATH = Path(__file__).resolve().parent.parent / "email_model_metrics.json"
 
 def url_model_summary() -> str:
     try:
@@ -30,6 +30,18 @@ def url_model_summary() -> str:
         return text
     except (OSError, KeyError, ValueError):
         return "🤖 URL model: run ml/train.py to see its test results here"
+
+def email_model_summary() -> str:
+    try:
+        m = json.loads(EMAIL_METRICS_PATH.read_text())
+        return (f"📧 Email Scanner — combines an ML text classifier "
+                f"({m['accuracy']:.1%} accuracy, {m['f1']:.1%} F1 on {m['test_emails']:,} held-out emails), "
+                f"sender/header heuristics (spoofing, urgency language, mismatched links), and the "
+                f"URL model on any links found in the email")
+    except (OSError, KeyError, ValueError):
+        return ("📧 Email Scanner — combines an ML text classifier, sender/header "
+                "heuristics (spoofing, urgency language, mismatched links), and the "
+                "URL model on any links found in the email")
 
 url_tab_content = html.Div(className="card", children=[
     html.P("Enter a URL to check if it's phishing or legitimate.",
@@ -119,9 +131,7 @@ app.layout = html.Div(className="container", children=[
                     "trusted before the model runs; free hosting, link shorteners and "
                     "redirect links never are"),
             html.Li("🌐 Live Check — looks the URL up in the OpenPhish live threat feed"),
-            html.Li("📧 Email Scanner — combines an ML text classifier, sender/header "
-                    "heuristics (spoofing, urgency language, mismatched links), and the "
-                    "URL model on any links found in the email"),
+            html.Li(email_model_summary()),
         ])
     ])
 ])

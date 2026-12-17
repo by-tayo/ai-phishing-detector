@@ -23,9 +23,9 @@ The pipeline:
 3. [Dataset](#-dataset)
 4. [ML Models & Results](#-ml-models--results)
 5. [API Endpoints](#-api-endpoints)
-6. [Frontend](#-frontend)
-7. [AWS Infrastructure](#-aws-infrastructure)
-8. [How to Run](#-how-to-run)
+6. [Frontend](#️-frontend)
+7. [AWS Infrastructure](#️-aws-infrastructure)
+8. [How to Run](#️-how-to-run)
 9. [Tools and Libraries](#-tools-and-libraries)
 10. [Example Predictions](#-example-predictions)
 11. [Known Limitations](#-known-limitations)
@@ -49,55 +49,55 @@ The pipeline:
 ## 📂 Project Structure
 
 ```text
-phishing-detector/
-├── backend/
-│   ├── infra/                       # Terraform AWS configuration
-│   │   ├── .terraform.lock.hcl      # Terraform dependency lock
-│   │   ├── main.tf                  # Core AWS resource definitions
-│   │   ├── outputs.tf               # Resource URLs and identifiers
-│   │   ├── provider.tf              # AWS provider configuration
-│   │   └── variables.tf             # Input variables
-│   ├── main.py                      # FastAPI application
-│   ├── model.py                     # Loads the URL model for the API
-│   ├── requirements.txt             # Backend dependencies
-│   └── schemas.py                   # Request/response schemas
-├── ml/
-│   ├── data/
-│   │   ├── build_dataset.py         # Builds final_dataset.csv (URL benchmark dataset)
-│   │   ├── build_top_domains.py     # Builds the Tranco known-site lists
-│   │   ├── build_email_dataset.py   # Builds email_dataset.csv (Hugging Face)
-│   │   ├── top_domains.txt          # Tranco top 10,000 domains (generated)
-│   │   └── top_hosts.txt            # Tranco top 50,000 hosts (generated)
-│   ├── models/
-│   │   └── phishing-bert/           # DistilBERT configuration files (first version)
-│   ├── my_dash_app_frontend/        # Plotly Dash frontend (URL + Email tabs)
-│   │   ├── app.py
-│   │   └── assets/style.css
-│   ├── preprocess.py                # URL cleanup, features, known-site check
-│   ├── train.py                     # URL model training + honest evaluation
-│   ├── predict.py                   # URL prediction from the command line
-│   ├── phishing_model.pkl           # URL model: one pipeline, raw URL in, verdict out
-│   ├── model_metrics.json           # URL model test results (written by train.py)
-│   ├── email_heuristics.py          # Email header/content heuristic analysis
-│   ├── preprocess_email.py          # Email TF-IDF preprocessing
-│   ├── train_email.py               # Email model training (LR, RF, XGBoost)
-│   ├── evaluate_email.py            # Email text model evaluation
-│   ├── predict_email.py             # Combined email prediction (text model + heuristics + links)
-│   ├── email_phishing_model.pkl     # Email text Random Forest model
-│   ├── email_phishing_model_xgb.pkl # Email text XGBoost model
-│   ├── email_vectorizer.pkl         # Email TF-IDF vectorizer
-│   ├── phishtank_api.py             # OpenPhish live feed lookup
-│   ├── fine_tune.py                 # DistilBERT fine-tuning (first version)
-│   ├── tokenize_data.py             # Hugging Face tokenization
-│   ├── evaluate_transformer.py      # DistilBERT evaluation
-│   ├── predict_transformer.py       # DistilBERT inference
-│   └── model.py                     # ML model definitions
-├── confusion_matrix.png             # URL model on unseen websites
-├── confusion_matrix_bert.png        # DistilBERT evaluation plot (first version)
-├── confusion_matrix_email_text.png  # Email text model evaluation plot
-images/                              # Dashboard and API screenshots
-Dockerfile                           # Docker container configuration
-README.md
+ai-phishing-detector/
+├── phishing-detector/
+│   ├── backend/
+│   │   ├── infra/                       # Terraform AWS configuration
+│   │   │   ├── .terraform.lock.hcl      # Terraform dependency lock
+│   │   │   ├── main.tf                  # Core AWS resource definitions
+│   │   │   ├── outputs.tf               # Resource URLs and identifiers
+│   │   │   ├── provider.tf              # AWS provider configuration
+│   │   │   └── variables.tf             # Input variables
+│   │   ├── main.py                      # FastAPI application
+│   │   ├── model.py                     # Loads the URL model for the API
+│   │   ├── requirements.txt             # Backend dependencies
+│   │   └── schemas.py                   # Request/response schemas
+│   ├── ml/
+│   │   ├── data/
+│   │   │   ├── build_dataset.py         # Builds final_dataset.csv (URL benchmark dataset)
+│   │   │   ├── build_top_domains.py     # Builds the Tranco known-site lists
+│   │   │   ├── build_email_dataset.py   # Builds email_dataset.csv (Hugging Face)
+│   │   │   ├── top_domains.txt          # Tranco top 10,000 domains (generated)
+│   │   │   └── top_hosts.txt            # Tranco top 50,000 hosts (generated)
+│   │   ├── models/
+│   │   │   └── phishing-bert/           # DistilBERT configuration files (first version)
+│   │   ├── my_dash_app_frontend/        # Plotly Dash frontend (URL + Email tabs)
+│   │   │   ├── app.py
+│   │   │   └── assets/style.css
+│   │   ├── preprocess.py                # URL cleanup, features, known-site check
+│   │   ├── train.py                     # URL model training + honest evaluation
+│   │   ├── predict.py                   # URL prediction from the command line
+│   │   ├── phishing_model.pkl           # URL model: one pipeline, raw URL in, verdict out
+│   │   ├── model_metrics.json           # URL model test results (written by train.py)
+│   │   ├── email_heuristics.py          # Email header/content heuristic analysis
+│   │   ├── preprocess_email.py          # Email TF-IDF preprocessing
+│   │   ├── train_email.py               # Email model training (LR, RF, XGBoost)
+│   │   ├── evaluate_email.py            # Email text model evaluation
+│   │   ├── predict_email.py             # Combined email prediction (text model + heuristics + links)
+│   │   ├── email_phishing_model.pkl     # Email text Random Forest model
+│   │   ├── email_phishing_model_xgb.pkl # Email text XGBoost model
+│   │   ├── email_vectorizer.pkl         # Email TF-IDF vectorizer
+│   │   ├── phishtank_api.py             # OpenPhish live feed lookup
+│   │   ├── fine_tune.py                 # DistilBERT fine-tuning (first version)
+│   │   ├── tokenize_data.py             # Hugging Face tokenization
+│   │   ├── evaluate_transformer.py      # DistilBERT evaluation
+│   │   └── predict_transformer.py       # DistilBERT inference
+│   ├── confusion_matrix.png             # URL model on unseen websites
+│   ├── confusion_matrix_bert.png        # DistilBERT evaluation plot (first version)
+│   └── confusion_matrix_email_text.png  # Email text model evaluation plot
+├── images/                              # Dashboard and API screenshots
+├── Dockerfile                           # Docker container configuration
+└── README.md
 ```
 
 ---
@@ -105,29 +105,37 @@ README.md
 ## 📊 Dataset
 
 ### URLs: Hannousse & Yahiouche (2021) benchmark
-* Source: [`pirocheto/phishing-url`](https://huggingface.co/datasets/pirocheto/phishing-url) on Hugging Face, from *Towards benchmark datasets for machine learning based website phishing detection* (Hannousse & Yahiouche, 2021). License: CC BY 4.0.
+
+* **Source:** [pirocheto/phishing-url](https://huggingface.co/datasets/pirocheto/phishing-url) on Hugging Face, from *Towards benchmark datasets for machine learning based website phishing detection* (Hannousse & Yahiouche, 2021). License: CC BY 4.0.
 * **11,429 URLs** after removing duplicates: **5,715 legitimate / 5,714 phishing**, from **6,634 different websites**.
-* Both classes are real URLs, with paths, http and https, and with and without `www.`:
+
+Both classes are real URLs, with paths, http and https, and with and without `www.`:
 
 | Trait | Legitimate | Phishing |
-|-------|-----------|----------|
+|---|---|---|
 | Has a path or query | 61.6% | 81.5% |
 | Uses https | 44.5% | 33.3% |
 | Starts with `www.` | 66.8% | 20.5% |
 
-Because `www.` and https lean toward the legitimate side, and attackers can add both for free, the model **strips the scheme and `www.`** before learning from a URL.
+Because `www.` and https lean toward the legitimate side, and attackers can add both for free, the model strips the scheme and `www.` before learning from a URL.
 
-* Labels: `1 = phishing`, `0 = legitimate`. Saved to `ml/data/final_dataset.csv` by `ml/data/build_dataset.py`.
+* **Labels:** `1` = phishing, `0` = legitimate.
+* Saved to `ml/data/final_dataset.csv` by `ml/data/build_dataset.py`.
 
 ### Known-site lists: Tranco
-* [Tranco](https://tranco-list.eu/) is a research ranking of popular websites, designed to be harder to manipulate than older lists.
-* `top_domains.txt`: the top 10,000 registered domains. `top_hosts.txt`: the top 50,000 full host names, from the Tranco list that includes subdomains. Each file records the Tranco list ID it came from.
+
+[Tranco](https://tranco-list.eu/) is a research ranking of popular websites, designed to be harder to manipulate than older lists.
+
+* `top_domains.txt`: the top 10,000 registered domains.
+* `top_hosts.txt`: the top 50,000 full host names, from the Tranco list that includes subdomains.
+* Each file records the Tranco list ID it came from.
 * Free hosting, file sharing, form builders and URL shorteners (`blogspot.com`, `github.io`, `app.link`, `tumblr.com`, `sites.google.com`, `bit.ly`...) are removed, because anyone can publish a page there.
 
 ### Emails: Phishing Email Dataset (Hugging Face)
-* Source: [`zefang-liu/phishing-email-dataset`](https://huggingface.co/datasets/zefang-liu/phishing-email-dataset), a combined Enron (legitimate) and Nazario (phishing) email corpus.
-* **18,650 raw labeled emails** (`Email Text` / `Email Type`) → **17,537 after dropping nulls and duplicates** (10,979 legitimate / 6,558 phishing).
-* Labels: `1 = phishing`, `0 = legitimate` (safe).
+
+* **Source:** [zefang-liu/phishing-email-dataset](https://huggingface.co/datasets/zefang-liu/phishing-email-dataset), a combined Enron (legitimate) and Nazario (phishing) email corpus.
+* **18,650** raw labeled emails (`Email Text` / `Email Type`) → **17,537** after dropping nulls and duplicates (**10,979 legitimate / 6,558 phishing**).
+* **Labels:** `1` = phishing, `0` = legitimate (safe).
 * Saved to `ml/data/email_dataset.csv`.
 
 ---
@@ -137,27 +145,29 @@ Because `www.` and https lean toward the legitimate side, and attackers can add 
 ### URL model
 
 **Features** (`ml/preprocess.py`):
+
 * Character n-gram TF-IDF (`char_wb`, n = 2–5, 20,000 features), learned from the training split only
 * 18 hand-built features: host and path length, subdomain depth, digits and hyphens in the host, host entropy, raw IP host, `@` in the URL, punycode, abuse-prone domain ending, lookalike brand domain, brand name outside the real domain, login/verify-style words, unusual port, `//` in the path
 
 **Evaluation** (`ml/train.py`):
-* Train and test are **split by website** (registered domain), so no site appears in both. A model can't score well just by memorizing sites.
-* The model type is chosen with **5-fold cross-validation**, also grouped by website, on the training split only:
+
+* Train and test are split **by website** (registered domain), so no site appears in both. A model can't score well just by memorizing sites.
+* The model type is chosen with 5-fold cross-validation, also grouped by website, on the training split only:
 
 | Model | F1 (5-fold CV) |
-|-------|---------------|
-| **Logistic Regression** (chosen) | **0.911 ± 0.024** |
+|---|---|
+| **Logistic Regression (chosen)** | **0.911 ± 0.024** |
 | XGBoost | 0.904 ± 0.033 |
 
-**Held-out test: 2,120 URLs from websites never seen in training**
+**Held-out test:** 2,120 URLs from websites never seen in training
 
 | Metric | Model only | With known-site check |
-|--------|-----------|----------------------|
-| Accuracy | 90.75% | **91.08%** |
+|---|---|---|
+| Accuracy | 90.75% | 91.08% |
 | Precision | 90.67% | 91.47% |
 | Recall | 87.93% | 87.82% |
 | F1 | 89.28% | 89.61% |
-| Safe URLs wrongly flagged | 84 | **76** |
+| Safe URLs wrongly flagged | 84 | 76 |
 | Phishing URLs missed | 112 | 113 |
 
 The known-site check removes 8 false alarms at the cost of 1 missed phishing URL. An earlier version trusted any subdomain of a popular domain; it removed more false alarms but missed 54 more phishing URLs hosted on platforms like `app.link` and `tumblr.com`, so it was replaced with the host-level rule.
@@ -171,27 +181,29 @@ The final `phishing_model.pkl` is refit on all 11,429 URLs after evaluation. It'
 Email body text was converted to features using word-level TF-IDF (`max_features=10000`, `ngram_range=(1,2)`, English stop words removed) and trained on the 17,537-email dataset above:
 
 | Metric | Score |
-|--------|-------|
+|---|---|
 | Accuracy | 97.21% |
 | Precision | 95.85% |
 | Recall | 96.73% |
 | F1 Score | 96.29% |
 
-XGBoost validation log-loss on the same split dropped from `0.621` at round 0 to `0.113` by round 199. The Random Forest model is used as the primary email text classifier in `/predict/email`, combined with header/content heuristics and URL-model scoring of any links found in the email (see [API Endpoints](#-api-endpoints)).
+XGBoost validation log-loss on the same split dropped from 0.621 at round 0 to 0.113 by round 199. The Random Forest model is used as the primary email text classifier in `/predict/email`, combined with header/content heuristics and URL-model scoring of any links found in the email (see [API Endpoints](#-api-endpoints)).
 
 ### DistilBERT Transformer (first version)
 
-DistilBERT was fine-tuned (Google Colab, T4 GPU) on the **first version's** URL dataset, which had the formatting shortcut described above. Its 99.98% validation accuracy reflects that shortcut, not real-world performance, so it's **hidden from the dashboard** until it's retrained on `final_dataset.csv`. The `/predict/transformer` endpoint still exists, and its weights are `.gitignored`.
+DistilBERT was fine-tuned (Google Colab, T4 GPU) on the first version's URL dataset, which had the formatting shortcut described above. Its 99.98% validation accuracy reflects that shortcut, not real-world performance, so it's hidden from the dashboard until it's retrained on `final_dataset.csv`. The `/predict/transformer` endpoint still exists, and its weights are `.gitignore`d.
 
 ### Saved Model Artifacts
 
-* `ml/phishing_model.pkl`: URL model pipeline (Logistic Regression)
-* `ml/model_metrics.json`: URL model test results
-* `ml/data/top_domains.txt`, `ml/data/top_hosts.txt`: known-site lists
-* `ml/email_phishing_model.pkl`: Email text Random Forest model (~41 MB)
-* `ml/email_phishing_model_xgb.pkl`: Email text XGBoost model (368 KB)
-* `ml/email_vectorizer.pkl`: Email TF-IDF vectorizer (373 KB)
-* `ml/models/phishing-bert/`: DistilBERT configuration (weights not committed)
+| File | Description |
+|---|---|
+| `ml/phishing_model.pkl` | URL model pipeline (Logistic Regression) |
+| `ml/model_metrics.json` | URL model test results |
+| `ml/data/top_domains.txt`, `ml/data/top_hosts.txt` | Known-site lists |
+| `ml/email_phishing_model.pkl` | Email text Random Forest model (~41 MB) |
+| `ml/email_phishing_model_xgb.pkl` | Email text XGBoost model (368 KB) |
+| `ml/email_vectorizer.pkl` | Email TF-IDF vectorizer (373 KB) |
+| `ml/models/phishing-bert/` | DistilBERT configuration (weights not committed) |
 
 ---
 
@@ -200,9 +212,10 @@ DistilBERT was fine-tuned (Google Colab, T4 GPU) on the **first version's** URL 
 Interactive documentation is generated by FastAPI at `/docs`.
 
 ### `POST /predict`
+
 URL prediction: the known-site check first, then the URL model. Returns plain-English reasons.
 
-```json
+```jsonc
 // Request
 { "text": "https://www.paypa1-secure-login.com/verify" }
 
@@ -218,9 +231,10 @@ URL prediction: the known-site check first, then the URL model. Returns plain-En
 For a known site, the reason is `"Well-known site (Tranco top list), checked before the model"`.
 
 ### `POST /check-live`
+
 Looks the exact URL up in the OpenPhish live phishing feed.
 
-```json
+```jsonc
 // Request
 { "text": "http://suspicious-login.com" }
 
@@ -231,9 +245,10 @@ Looks the exact URL up in the OpenPhish live phishing feed.
 Not being in the feed doesn't prove a URL is safe; new phishing pages appear every day.
 
 ### `POST /predict/email`
+
 Combined email phishing prediction: merges the email text classifier, sender/header heuristics, and URL scoring of every link in the email body. Accepts a raw RFC-822 email (headers + body, e.g. pasted from "Show Original") or just plain body text.
 
-```json
+```jsonc
 // Request
 { "raw_email": "From: PayPal Support <security@paypa1-verify.com>\nReply-To: help@another-domain.net\nSubject: Urgent: Verify your account\n\nDear Customer, your account has been suspended due to unusual activity. Please verify your account immediately: http://192.168.1.1/login" }
 
@@ -259,6 +274,7 @@ Combined email phishing prediction: merges the email text classifier, sender/hea
 ```
 
 ### `POST /predict/transformer`
+
 DistilBERT prediction (first version; see [DistilBERT](#distilbert-transformer-first-version)). Requires the model weights and `torch`/`transformers`; the rest of the API runs without them.
 
 ![FastAPI docs: /predict with reasons](images/FastAPI_Endpoint_Email_Phishing.png)
@@ -269,10 +285,11 @@ DistilBERT prediction (first version; see [DistilBERT](#distilbert-transformer-f
 
 The Plotly Dash frontend (`ml/my_dash_app_frontend/app.py`) has two tabs.
 
-**🔗 URL Scanner**
-* **URL input** and a **model selector** (ML Model or OpenPhish Live Check)
-* **⚠️ Red card / ✅ green card** with the confidence and the **reasons** behind the verdict
-* **Live Check** shows whether the exact URL is listed in OpenPhish
+### 🔗 URL Scanner
+
+* URL input and a model selector (**ML Model** or **OpenPhish Live Check**)
+* ⚠️ Red card / ✅ green card with the confidence and the reasons behind the verdict
+* Live Check shows whether the exact URL is listed in OpenPhish
 
 | Lookalike domain caught | Real site passes the known-site check |
 |---|---|
@@ -280,11 +297,12 @@ The Plotly Dash frontend (`ml/my_dash_app_frontend/app.py`) has two tabs.
 
 ![Brand name outside the real domain](images/URL_Phishing_Confidence.png)
 
-**📧 Email Scanner**
-* **Textarea**: paste a raw email (headers + body) or just the body text
-* **Combined verdict card** with overall confidence
-* **Reasons list**: the heuristic flags that were triggered (sender/reply-to mismatch, brand impersonation, urgency language, mismatched or IP-based links)
-* **Per-link results**: every URL in the email, scored individually
+### 📧 Email Scanner
+
+* Textarea: paste a raw email (headers + body) or just the body text
+* Combined verdict card with overall confidence
+* Reasons list: the heuristic flags that were triggered (sender/reply-to mismatch, brand impersonation, urgency language, mismatched or IP-based links)
+* Per-link results: every URL in the email, scored individually
 
 | Phishing email | Normal email (was a false alarm in the first version) |
 |---|---|
@@ -296,16 +314,16 @@ The **How it works** section reads `ml/model_metrics.json`, so the numbers on th
 
 ## ☁️ AWS Infrastructure
 
-AWS resources are defined with **Terraform** (Infrastructure as Code):
+AWS resources are defined with Terraform (Infrastructure as Code):
 
 | AWS Resource | Details |
-|-------------|---------|
+|---|---|
 | IAM Role | ECS task role |
 | VPC | Isolated network |
 | S3 Bucket | ML model artifact and log storage |
 | ECR Repository | Container image registry for the API |
 | ECS Cluster | Cluster for running the API container |
-| RDS MySQL 8.0 | Planned scan history database (`db.t3.micro`, 20 GB) |
+| RDS MySQL 8.0 | Planned scan history database (db.t3.micro, 20 GB) |
 
 ### Terraform Commands
 
@@ -322,17 +340,21 @@ terraform destroy   # Tear down infrastructure
 ## ⚙️ How to Run
 
 ### Prerequisites
+
 * Python 3.12+
 * Linux, WSL (Ubuntu) or GitHub Codespaces
 * AWS CLI and Terraform (only for the infrastructure)
 
 ### 1. Install dependencies
+
 ```bash
 pip install -r phishing-detector/backend/requirements.txt
 ```
+
 `torch` and `transformers` are only needed for the DistilBERT endpoint and training.
 
 ### 2. Build the datasets and known-site lists
+
 ```bash
 python3 phishing-detector/ml/data/build_dataset.py
 python3 phishing-detector/ml/data/build_top_domains.py
@@ -340,32 +362,41 @@ cd phishing-detector && python3 ml/data/build_email_dataset.py && cd ..
 ```
 
 ### 3. Train the models
+
 ```bash
 python3 phishing-detector/ml/train.py
 cd phishing-detector && python3 ml/train_email.py && cd ..
 ```
+
 `train.py` prints cross-validation results, the held-out test (with and without the known-site check) and a set of hard cases, then saves `phishing_model.pkl`, `model_metrics.json` and `confusion_matrix.png`.
 
 Check a single URL from the command line:
+
 ```bash
 python3 phishing-detector/ml/predict.py "https://www.paypa1-secure-login.com"
 ```
 
 ### 4. Start the FastAPI backend
+
 ```bash
 cd phishing-detector/backend
 uvicorn main:app --reload --port 8000
 ```
-* Swagger docs: `http://localhost:8000/docs`
+
+Swagger docs: http://localhost:8000/docs
 
 ### 5. Start the Dash frontend
+
 In a second terminal:
+
 ```bash
 cd phishing-detector/ml/my_dash_app_frontend
 python3 app.py
 ```
-* Dashboard: `http://localhost:8050` (in Codespaces, open port 8050 from the **Ports** tab)
-* Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and `DASH_DEBUG=1` for Dash's developer tools.
+
+Dashboard: http://localhost:8050 (in Codespaces, open port 8050 from the **Ports** tab)
+
+Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and `DASH_DEBUG=1` for Dash's developer tools.
 
 ---
 
@@ -395,7 +426,7 @@ python3 app.py
 URL results from the current model (`ml/train.py` hard cases, with the known-site check):
 
 | URL | Result | Phishing score | Why |
-|-----|--------|---------------|-----|
+|---|---|---|---|
 | `https://www.paypa1-secure-login.com` | ⚠️ Phishing | 96.7% | Lookalike brand domain |
 | `https://www.chase-verify-account.com` | ⚠️ Phishing | 98.0% | Brand name in a domain that isn't the brand's |
 | `http://apple.com.aieuv.cn/mim/verify/index.html` | ⚠️ Phishing | 100.0% | Brand name outside the real domain (`aieuv.cn`) |
@@ -430,7 +461,6 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * Add page-level signals (domain age, TLS certificate, page content) on top of the URL model.
 * Evaluate the email model on modern legitimate email and add SPF/DKIM/DMARC checks from the `Authentication-Results` header.
 * Build a Chrome extension that checks links using this API.
-* Pin exact package versions in `requirements.txt` so saved models always load with the version they were trained on.
 * Fix the Dockerfile paths, and lock down the Terraform configuration (private RDS, encryption at rest).
 * Integrate the RDS MySQL database to log prediction history and build a scan dashboard.
 * Add rate limiting on the FastAPI endpoints and GitHub Actions CI for automated testing.
