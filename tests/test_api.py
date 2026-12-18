@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND_DIR = ROOT / "phishing-detector" / "backend"
 sys.path.insert(0, str(BACKEND_DIR))
 
+import pytest
 from fastapi.testclient import TestClient
 from main import app
 
@@ -45,3 +46,90 @@ def test_email_predict_rejects_too_large_payload():
         json={"raw_email": long_text},
     )
     assert response.status_code == 422
+
+
+def test_rate_limit_returns_429_with_retry_after():
+    import main
+
+    for _ in range(main.MAX_REQUESTS_PER_WINDOW):
+        assert client.get("/").status_code == 200
+
+    blocked = client.get("/")
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) >= 1
+
+
+def test_cors_rejects_unlisted_origin():
+    response = client.get("/", headers={"Origin": "https://evil.example"})
+
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_allows_configured_origin():
+    response = client.get("/", headers={"Origin": "http://localhost:8050"})
+
+    assert response.headers["access-control-allow-origin"] == "http://localhost:8050"
+
+
+# Hard cases from ml/train.py (docs.python.org is a documented known miss).
+SAFE_URLS = [
+    "https://github.com/by-tayo/ai-phishing-detector",
+    "https://www.amazon.com/gp/your-account/order-history",
+    "https://www.paypal.com/signin",
+    "https://accounts.google.com",
+    "https://www.utsa.edu/",
+]
+PHISHING_URLS = [
+    "https://www.paypa1-secure-login.com",
+    "https://www.chase-verify-account.com",
+    "http://apple.com.aieuv.cn/mim/verify/index.html",
+    "http://192.168.1.1/login",
+    "https://secure-update-billing.xyz/netflix/login.php",
+]
+
+
+@pytest.mark.parametrize("url", SAFE_URLS)
+def test_known_safe_urls_are_not_flagged(url):
+    payload = client.post("/predict", json={"text": url}).json()
+
+    assert payload["is_phishing"] is False
+
+
+@pytest.mark.parametrize("url", PHISHING_URLS)
+def test_known_phishing_patterns_are_flagged_with_reasons(url):
+    payload = client.post("/predict", json={"text": url}).json()
+
+    assert payload["is_phishing"] is True
+    assert payload["reasons"]
+
+
+def test_known_site_check_does_not_trust_lookalike_subdomain():
+    payload = client.post("/predict", json={"text": "http://paypal.com.evil-host.cn/signin"}).json()
+
+    assert payload["is_phishing"] is True
+
+
+def test_email_endpoint_flags_obvious_phishing():
+    raw = (
+        "From: PayPal Support <security@paypa1-verify.com>\n"
+        "Reply-To: help@another-domain.net\n"
+        "Subject: Urgent: Verify your account\n\n"
+        "Dear Customer, your account has been suspended due to unusual activity. "
+        "Please verify your account immediately: http://192.168.1.1/login"
+    )
+    payload = client.post("/predict/email", json={"raw_email": raw}).json()
+
+    assert payload["is_phishing"] is True
+    assert payload["links"][0]["url"] == "http://192.168.1.1/login"
+
+
+def test_transformer_endpoint_reports_503_when_unavailable(monkeypatch):
+    import main
+
+    def unavailable(text):
+        raise ImportError("No module named 'torch'")
+
+    monkeypatch.setattr(main, "predict_phishing_transformer", unavailable)
+    response = client.post("/predict/transformer", json={"text": "https://example.com"})
+
+    assert response.status_code == 503

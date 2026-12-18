@@ -1,6 +1,11 @@
 import re
 from email import message_from_string
 from email.utils import parseaddr
+from urllib.parse import urlsplit
+
+import tldextract
+
+_EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 URL_PATTERN = re.compile(r"https?://[^\s\"'<>\)]+", re.IGNORECASE)
 ANCHOR_PATTERN = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
@@ -92,6 +97,25 @@ def _domain_of(address: str) -> str:
     return address.split("@")[-1].lower() if "@" in address else ""
 
 
+def _hostname(url: str) -> str:
+    try:
+        return (urlsplit(url.strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _same_site(host_a: str, host_b: str) -> bool:
+    """True if both hosts belong to the same registered domain.
+
+    Compared on the registered domain, not a substring, so 'click.paypal.com'
+    matches 'www.paypal.com' but 'paypal.com.evil.cn' does not match 'paypal.com'.
+    IP addresses and other hosts with no registered domain must match exactly.
+    """
+    site_a = _EXTRACT(host_a).registered_domain or host_a
+    site_b = _EXTRACT(host_b).registered_domain or host_b
+    return site_a == site_b
+
+
 def find_mismatched_links(html: str) -> list:
     mismatches = []
     for href, visible_text in ANCHOR_PATTERN.findall(html or ""):
@@ -99,12 +123,9 @@ def find_mismatched_links(html: str) -> list:
         visible_urls = URL_PATTERN.findall(visible)
         if not visible_urls:
             continue
-        visible_domain = _domain_of(visible_urls[0].split("/")[2]) if "://" in visible_urls[0] else ""
-        try:
-            href_domain = href.split("/")[2].lower() if "://" in href else href.lower()
-        except IndexError:
-            href_domain = href.lower()
-        if visible_domain and href_domain and visible_domain not in href_domain:
+        visible_host = _hostname(visible_urls[0])
+        href_host = _hostname(href)
+        if visible_host and href_host and not _same_site(visible_host, href_host):
             mismatches.append({"visible_text": visible, "actual_url": href})
     return mismatches
 

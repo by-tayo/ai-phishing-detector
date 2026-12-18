@@ -11,7 +11,7 @@ import joblib
 import numpy as np
 import tldextract
 
-_EXTRACT = tldextract.TLDExtract(suffix_list_urls=())
+_EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 BRANDS = [
     "paypal", "amazon", "apple", "icloud", "microsoft", "outlook", "office365",
