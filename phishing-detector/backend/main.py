@@ -1,9 +1,14 @@
+import os
+import sys
 from collections import defaultdict, deque
 from time import monotonic
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
+
+PARENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.abspath(PARENT_DIR))
 
 from schemas import PhishingRequest, PhishingResponse, EmailRequest, EmailResponse
 from model import predict_phishing
