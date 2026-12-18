@@ -130,6 +130,38 @@ def find_mismatched_links(html: str) -> list:
     return mismatches
 
 
+_AUTH_METHOD = re.compile(r"\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.IGNORECASE)
+_COMMENT = re.compile(r"\([^)]*\)")
+
+
+def parse_authentication(msg) -> dict:
+    """SPF, DKIM and DMARC results from the email's Authentication-Results header.
+
+    Only the topmost header is read: each mail server adds its own above the
+    ones already there, so the top one comes from the receiving server, while a
+    sender can plant extra headers further down. When several DKIM signatures
+    are present the best result wins, since one failing signature is common on
+    forwarded mail. Returns e.g. {"spf": "pass", "dkim": "fail", "dmarc": "fail"}.
+    """
+    headers = msg.get_all("Authentication-Results") or []
+    results = {}
+    if headers:
+        for segment in str(headers[0]).split(";")[1:]:  # the first part is the server's name
+            match = _AUTH_METHOD.match(_COMMENT.sub(" ", segment))
+            if not match:
+                continue
+            method, result = match.group(1).lower(), match.group(2).lower()
+            if method == "dkim" and results.get("dkim") == "pass":
+                continue
+            results[method] = result
+
+    if "spf" not in results:
+        received_spf = str(msg.get("Received-SPF", "")).strip().split(" ", 1)[0].lower()
+        if received_spf in {"pass", "fail", "softfail", "neutral", "none", "temperror", "permerror"}:
+            results["spf"] = received_spf
+    return results
+
+
 def analyze_email(raw_email: str) -> dict:
     raw_email = raw_email or ""
     msg = message_from_string(raw_email)
@@ -197,10 +229,27 @@ def analyze_email(raw_email: str) -> dict:
         reasons.append("Link points directly to an IP address instead of a domain")
         score += 0.2
 
+    # Only failures raise the score. A "pass" never lowers it, because a sender
+    # can forge the header that says so, and most pasted emails have no result.
+    authentication = parse_authentication(msg)
+    if authentication.get("dmarc") == "fail":
+        reasons.append("DMARC check failed: the sender's domain did not authorize this message")
+        score += 0.3
+    if authentication.get("spf") == "fail":
+        reasons.append("SPF check failed: the sending server isn't authorized for the sender's domain")
+        score += 0.2
+    elif authentication.get("spf") == "softfail":
+        reasons.append("SPF soft-failed: the sending server is probably not authorized for the sender's domain")
+        score += 0.1
+    if authentication.get("dkim") == "fail":
+        reasons.append("DKIM signature failed verification: the message may have been altered or forged")
+        score += 0.2
+
     score = min(round(score, 4), 1.0)
 
     return {
         "score": score,
+        "authentication": authentication,
         "reasons": reasons,
         "from_address": from_addr or None,
         "reply_to": reply_addr or None,

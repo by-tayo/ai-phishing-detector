@@ -91,3 +91,92 @@ def test_malformed_input_never_raises(raw):
 
     assert 0.0 <= result["score"] <= 1.0
     assert isinstance(result["reasons"], list)
+
+
+def _email(auth_headers: str, sender: str = "From: Bank <alerts@bank.example>\n") -> str:
+    return auth_headers + sender + "Subject: Hello\n\nHi, this is a normal message.\n"
+
+
+def test_all_authentication_passes_add_nothing():
+    raw = _email("Authentication-Results: mx.example; spf=pass smtp.mailfrom=bank.example; dkim=pass header.d=bank.example; dmarc=pass header.from=bank.example\n")
+    result = analyze_email(raw)
+
+    assert result["authentication"] == {"spf": "pass", "dkim": "pass", "dmarc": "pass"}
+    assert result["reasons"] == []
+    assert result["score"] == 0.0
+
+
+def test_failed_dmarc_spf_and_dkim_are_flagged():
+    raw = _email("Authentication-Results: mx.example; spf=fail smtp.mailfrom=bank.example; dkim=fail header.d=bank.example; dmarc=fail (p=reject) header.from=bank.example\n")
+    result = analyze_email(raw)
+    reasons = " | ".join(result["reasons"])
+
+    assert "DMARC check failed" in reasons
+    assert "SPF check failed" in reasons
+    assert "DKIM signature failed" in reasons
+    assert result["score"] == pytest.approx(0.7)
+
+
+def test_spf_softfail_counts_less_than_fail():
+    soft = analyze_email(_email("Authentication-Results: mx.example; spf=softfail\n"))
+    hard = analyze_email(_email("Authentication-Results: mx.example; spf=fail\n"))
+
+    assert 0 < soft["score"] < hard["score"]
+
+
+def test_one_failed_dkim_signature_is_ignored_when_another_passes():
+    raw = _email("Authentication-Results: mx.example; dkim=fail header.d=lists.example; dkim=pass header.d=bank.example\n")
+
+    assert "dkim" in analyze_email(raw)["authentication"]
+    assert analyze_email(raw)["authentication"]["dkim"] == "pass"
+    assert analyze_email(raw)["score"] == 0.0
+
+
+def test_only_the_topmost_authentication_results_header_is_trusted():
+    # The receiving server's header is on top; a sender planted a forged "pass" below it.
+    raw = _email(
+        "Authentication-Results: mx.receiver.example; dmarc=fail header.from=bank.example\n"
+        "Authentication-Results: attacker.example; dmarc=pass header.from=bank.example\n"
+    )
+    result = analyze_email(raw)
+
+    assert result["authentication"]["dmarc"] == "fail"
+    assert any("DMARC check failed" in r for r in result["reasons"])
+
+
+def test_a_planted_pass_below_a_clean_header_cannot_hide_anything_and_passes_never_lower_the_score():
+    failing = analyze_email(_email("Authentication-Results: mx.example; spf=fail\n"))
+    forged = analyze_email(_email("Authentication-Results: mx.example; spf=fail\nAuthentication-Results: x.example; spf=pass\n"))
+
+    assert forged["score"] == failing["score"]
+
+
+def test_missing_authentication_results_adds_nothing():
+    result = analyze_email(LEGIT_EMAIL)
+
+    assert result["authentication"] == {}
+    assert result["score"] == 0.0
+
+
+def test_received_spf_is_used_only_when_authentication_results_has_no_spf():
+    only_received = analyze_email(_email("Received-SPF: fail (google.com: domain of x@bank.example does not designate 1.2.3.4)\n"))
+    both = analyze_email(_email("Authentication-Results: mx.example; spf=pass\nReceived-SPF: fail (forged)\n"))
+
+    assert only_received["authentication"]["spf"] == "fail"
+    assert both["authentication"]["spf"] == "pass"
+
+
+@pytest.mark.parametrize("header", [
+    "Authentication-Results:\n",
+    "Authentication-Results: ;;;;\n",
+    "Authentication-Results: mx; spf=\n",
+    "Authentication-Results: mx; =pass; dkim==fail; dmarc=\n",
+    "Authentication-Results: " + "spf=pass; " * 5000 + "\n",
+    "Authentication-Results: mx; spf=pass (" + "(" * 2000 + "\n",
+    "Received-SPF:\n",
+])
+def test_malformed_authentication_headers_never_raise(header):
+    result = analyze_email(_email(header))
+
+    assert isinstance(result["authentication"], dict)
+    assert 0.0 <= result["score"] <= 1.0
