@@ -12,6 +12,7 @@ The pipeline:
 * Runs rule-based **email header and content heuristics** (sender/reply-to mismatches, brand impersonation, urgency language, mismatched links, IP-based links) and scores every link in the email with the URL model.
 * Explains every verdict with **plain-English reasons**.
 * Exposes predictions via a **FastAPI REST API** and an interactive **Plotly Dash dashboard** with URL and Email scanner tabs.
+* Ships **PhishSeeker**, a Firefox/Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
 * Includes **Terraform** configuration for AWS resources.
 
 ---
@@ -24,12 +25,14 @@ The pipeline:
 4. [ML Models & Results](#-ml-models--results)
 5. [API Endpoints](#-api-endpoints)
 6. [Frontend](#️-frontend)
-7. [AWS Infrastructure](#️-aws-infrastructure)
-8. [How to Run](#️-how-to-run)
-9. [Tools and Libraries](#-tools-and-libraries)
-10. [Example Predictions](#-example-predictions)
-11. [Known Limitations](#-known-limitations)
-12. [Possible Extensions](#-possible-extensions)
+7. [Browser Extension (PhishSeeker)](#-browser-extension-phishseeker)
+8. [AWS Infrastructure](#️-aws-infrastructure)
+9. [How to Run](#️-how-to-run)
+10. [Tools and Libraries](#-tools-and-libraries)
+11. [Example Predictions](#-example-predictions)
+12. [Known Limitations](#-known-limitations)
+13. [Possible Extensions](#-possible-extensions)
+14. [License](#-license)
 
 ---
 
@@ -43,6 +46,7 @@ The pipeline:
 * Build an interactive frontend dashboard using Plotly Dash.
 * Provision cloud infrastructure on AWS using Terraform IaC.
 * Integrate a live threat feed (OpenPhish) for real-time phishing verification.
+* Bring the detector into the browser as an extension that scores links and pages privately, on the device.
 
 ---
 
@@ -58,9 +62,10 @@ ai-phishing-detector/
 │   │   │   ├── outputs.tf               # Resource URLs and identifiers
 │   │   │   ├── provider.tf              # AWS provider configuration
 │   │   │   └── variables.tf             # Input variables
-│   │   ├── main.py                      # FastAPI application
+│   │   ├── main.py                      # FastAPI application (CORS, rate limiting, routes)
 │   │   ├── model.py                     # Loads the URL model for the API
-│   │   ├── requirements.txt             # Backend dependencies
+│   │   ├── rate_limit.py                # Sliding-window rate limiter + trusted-proxy client IP
+│   │   ├── requirements.txt             # API and test dependencies (used by the Docker image and CI)
 │   │   └── schemas.py                   # Request/response schemas
 │   ├── ml/
 │   │   ├── data/
@@ -74,6 +79,8 @@ ai-phishing-detector/
 │   │   ├── my_dash_app_frontend/        # Plotly Dash frontend (URL + Email tabs)
 │   │   │   ├── app.py
 │   │   │   └── assets/style.css
+│   │   ├── requirements.txt             # Training, dashboard and DistilBERT dependencies
+│   │   ├── export_js_model.py           # Exports the URL model + test fixture for the extension
 │   │   ├── preprocess.py                # URL cleanup, features, known-site check
 │   │   ├── train.py                     # URL model training + honest evaluation
 │   │   ├── predict.py                   # URL prediction from the command line
@@ -95,8 +102,19 @@ ai-phishing-detector/
 │   ├── confusion_matrix.png             # URL model on unseen websites
 │   ├── confusion_matrix_bert.png        # DistilBERT evaluation plot (first version)
 │   └── confusion_matrix_email_text.png  # Email text model evaluation plot
+├── extension/                           # PhishSeeker browser extension (see extension/README.md)
+│   ├── src/                             # URL model port, page checks, scoring, background/content scripts
+│   ├── popup/, options/                 # Extension UI
+│   ├── model/                           # Model, suffix list and known sites exported for JavaScript (generated)
+│   ├── test/                            # JS tests, including the Python-vs-JavaScript parity fixture
+│   ├── scripts/                         # Chrome/Firefox build and icon generation
+│   └── PRIVACY.md
+├── tests/                               # pytest suite (API, model regressions, heuristics, rate limiter)
+├── .github/                             # CI workflow and Dependabot configuration
 ├── images/                              # Dashboard and API screenshots
-├── Dockerfile                           # Docker container configuration
+├── Dockerfile                           # API container (build from the repo root)
+├── .dockerignore
+├── LICENSE                              # MIT
 └── README.md
 ```
 
@@ -239,7 +257,7 @@ Looks the exact URL up in the OpenPhish live phishing feed.
 { "text": "http://suspicious-login.com" }
 
 // Response
-{ "url": "http://suspicious-login.com", "in_database": false, "verified": false, "source": "OpenPhish" }
+{ "url": "http://suspicious-login.com", "in_database": false, "verified": false, "checked": true, "source": "OpenPhish" }
 ```
 
 Not being in the feed doesn't prove a URL is safe; new phishing pages appear every day.
@@ -312,6 +330,24 @@ The **How it works** section reads `ml/model_metrics.json`, so the numbers on th
 
 ---
 
+## 🧩 Browser Extension (PhishSeeker)
+
+PhishSeeker (`extension/`) brings the detector into Firefox and Chrome. It scores links and pages **on the device**: the URL model is ported to JavaScript, so no URL or page content is sent anywhere and the extension makes no network requests.
+
+* **Toolbar badge and popup:** a 0-100 risk score for the current page, a level (safe / suspicious / likely phishing) and the reasons.
+* **Hover badge:** shows the risk of a link's destination before you click it.
+* **Page checks:** password fields on unencrypted pages, password forms that post to another website or a raw IP, a brand name in a login page's title on an unrelated domain, automatic redirects, fake-alert wording and hidden cross-site frames.
+* **Trusted sites:** allowlist a site from the popup.
+* **Tested against Python:** `ml/export_js_model.py` generates the model files and a fixture of Python's own answers for about 2,000 URLs, and the JavaScript tests require the port to match.
+
+It warns but doesn't block. Build, load and publishing steps are in [`extension/README.md`](extension/README.md); the privacy policy is [`extension/PRIVACY.md`](extension/PRIVACY.md).
+
+```bash
+cd extension && npm run build && npm test
+```
+
+---
+
 ## ☁️ AWS Infrastructure
 
 AWS resources are defined with Terraform (Infrastructure as Code):
@@ -341,17 +377,22 @@ terraform destroy   # Tear down infrastructure
 
 ### Prerequisites
 
-* Python 3.12+
+* Python 3.12 (the pinned dependencies don't have wheels for newer versions yet)
+* Node.js 22+ (only for the browser extension)
 * Linux, WSL (Ubuntu) or GitHub Codespaces
 * AWS CLI and Terraform (only for the infrastructure)
 
 ### 1. Install dependencies
 
 ```bash
+# The API and the tests
 pip install -r phishing-detector/backend/requirements.txt
+
+# Everything: training, the Dash dashboard and the DistilBERT endpoint
+pip install -r phishing-detector/ml/requirements.txt
 ```
 
-`torch` and `transformers` are only needed for the DistilBERT endpoint and training.
+`torch` and `transformers` are only in the last file. Without them `/predict/transformer` returns `503`, and the rest of the API works.
 
 ### 2. Build the datasets and known-site lists
 
@@ -385,6 +426,29 @@ uvicorn main:app --reload --port 8000
 
 Swagger docs: http://localhost:8000/docs
 
+| Environment variable | Default | Purpose |
+|---|---|---|
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:8050,http://127.0.0.1:8050` | Comma-separated browser origins allowed to call the API (add `chrome-extension://<id>` for an extension) |
+| `RATE_LIMIT_MAX_REQUESTS` | `60` | Requests per client per minute; over the limit returns `429` with `Retry-After` |
+| `TRUSTED_PROXY_COUNT` | `0` | Number of reverse proxies in front of the app. Set it behind a load balancer so the limiter sees real client IPs; leave it at `0` otherwise, because `X-Forwarded-For` can be forged |
+
+### Docker
+
+Build from the repo root:
+
+```bash
+docker build -t phishing-detector .
+docker run --rm -p 8000:8000 phishing-detector
+```
+
+The image installs only the API's runtime dependencies and runs as an unprivileged user.
+
+### Tests
+
+```bash
+pytest -q
+```
+
 ### 5. Start the Dash frontend
 
 In a second terminal:
@@ -416,6 +480,8 @@ Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and 
 * **Joblib**: model serialization
 * **Requests**: OpenPhish lookups
 * **Terraform / AWS CLI**: infrastructure as code
+* **Docker, GitHub Actions, Dependabot**: container, CI and dependency updates
+* **WebExtensions (Manifest V3), Node.js test runner, web-ext**: the PhishSeeker browser extension and its tests and lint
 * **Google Colab (T4 GPU)**: DistilBERT training
 * **GitHub Codespaces, Cursor IDE, WSL (Ubuntu)**: development environments
 
@@ -427,17 +493,17 @@ URL results from the current model (`ml/train.py` hard cases, with the known-sit
 
 | URL | Result | Phishing score | Why |
 |---|---|---|---|
-| `https://www.paypa1-secure-login.com` | ⚠️ Phishing | 96.7% | Lookalike brand domain |
-| `https://www.chase-verify-account.com` | ⚠️ Phishing | 98.0% | Brand name in a domain that isn't the brand's |
+| `https://www.paypa1-secure-login.com` | ⚠️ Phishing | 93.4% | Lookalike brand domain |
+| `https://www.chase-verify-account.com` | ⚠️ Phishing | 91.1% | Brand name in a domain that isn't the brand's |
 | `http://apple.com.aieuv.cn/mim/verify/index.html` | ⚠️ Phishing | 100.0% | Brand name outside the real domain (`aieuv.cn`) |
-| `http://192.168.1.1/login` | ⚠️ Phishing | 99.4% | Raw IP address |
+| `http://192.168.1.1/login` | ⚠️ Phishing | 99.6% | Raw IP address |
 | `https://secure-update-billing.xyz/netflix/login.php` | ⚠️ Phishing | 100.0% | Abuse-prone ending, brand in path, login words |
 | `https://www.paypal.com/signin` | ✅ Safe | 0.0% | Known site |
 | `https://accounts.google.com` | ✅ Safe | 0.0% | Known site |
 | `https://github.com/by-tayo/ai-phishing-detector` | ✅ Safe | 0.0% | Known site |
 | `https://www.amazon.com/gp/your-account/order-history` | ✅ Safe | 0.0% | Known site |
-| `https://www.utsa.edu/` | ✅ Safe | 2.4% | Model |
-| `https://docs.python.org/3/library/email.html` | ⚠️ Phishing (wrong) | 81.0% | See [Known Limitations](#-known-limitations) |
+| `https://www.utsa.edu/` | ✅ Safe | 2.6% | Model |
+| `https://docs.python.org/3/library/email.html` | ⚠️ Phishing (wrong) | 84.9% | See [Known Limitations](#-known-limitations) |
 
 The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URLs above as phishing and passed both lookalike domains (`paypa1-secure-login`, `chase-verify-account`) as safe. The current model gets 10 of these 11 right.
 
@@ -445,9 +511,9 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 
 ## 🚧 Known Limitations
 
-* **URL text only.** The URL model never visits the page, so it can't see page content, certificates, or domain age. A clean-looking URL on an attacker's own domain can still pass.
+* **URL text only (API and model).** The URL model never visits the page, so it can't see page content, certificates, or domain age. A clean-looking URL on an attacker's own domain can still pass. The browser extension adds simple page checks, but they are hand-set rules, not learned, and still can't see domain age or certificates.
 * **Content on trusted sites.** Phishing posted on a real, popular site (a shared Evernote note, an Instagram profile, an OAuth consent page on `login.microsoftonline.com`) passes the known-site check.
-* **Less popular legitimate subdomains.** The known-site check only trusts hosts in the Tranco top 50,000. Others, like `docs.python.org`, go to the model, which can be wrong (81% phishing).
+* **Less popular legitimate subdomains.** The known-site check only trusts hosts in the Tranco top 50,000. Others, like `docs.python.org`, go to the model, which can be wrong (85% phishing).
 * **Dataset age and size.** The URL dataset is from 2021 and has about 11,000 URLs. Newer phishing patterns may be missed.
 * **Email dataset.** Legitimate emails come from Enron (around 2001) and phishing from the Nazario corpus, so the text model may partly be learning the difference between eras. Modern newsletters and receipts should be tested.
 * **DistilBERT** hasn't been retrained on the new URL dataset yet.
@@ -458,9 +524,15 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 
 * Retrain DistilBERT on `final_dataset.csv` and compare it with the current model on the same website-grouped test.
 * Train on a larger, more recent URL dataset combining multiple phishing sources.
-* Add page-level signals (domain age, TLS certificate, page content) on top of the URL model.
+* Add domain age and TLS certificate signals, and learn the extension's page-check weights from labeled pages instead of setting them by hand.
 * Evaluate the email model on modern legitimate email and add SPF/DKIM/DMARC checks from the `Authentication-Results` header.
-* Build a Chrome extension that checks links using this API.
-* Fix the Dockerfile paths, and lock down the Terraform configuration (private RDS, encryption at rest).
+* Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Firefox and Chrome stores.
+* Lock down the Terraform configuration (private RDS, encryption at rest).
 * Integrate the RDS MySQL database to log prediction history and build a scan dashboard.
-* Add rate limiting on the FastAPI endpoints and GitHub Actions CI for automated testing.
+* Pin dependencies with hashes, and verify a checksum for the `.pkl` model files at load time (loading a pickle runs code).
+
+---
+
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).
