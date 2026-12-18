@@ -1,0 +1,261 @@
+# Threat model
+
+Security review of the AI Phishing Detector: the PhishSeeker browser extension, the FastAPI backend and dashboard, and the build and infrastructure around them.
+
+* **Reviewed:** 2026-12-18, commit on `main` after PR #2
+* **Method:** STRIDE per component, a code review of every place that handles untrusted input, and targeted checks run against the real code. Each finding below says how it was verified.
+* **Scope note:** this is a self-review by the project author, not an independent audit. Things I did not assess are listed at the end.
+
+## 1. What is being protected
+
+| Asset | Why it matters |
+|---|---|
+| The user's trust in the verdict | A wrong "safe" on a phishing page is the worst outcome of this product |
+| Pages and links the user visits | Browsing activity is private; the extension must not leak it |
+| Settings and the trusted-sites list | Trusting a site switches checking off for it |
+| Model and data files | A tampered model changes every verdict |
+| Backend availability and the host it runs on | Public API that parses attacker-supplied text |
+| Cloud account (Terraform) | Misconfigured infrastructure exposes data |
+
+## 2. Architecture and trust boundaries
+
+```mermaid
+flowchart LR
+  subgraph Untrusted["Untrusted: any web page"]
+    PAGE["Web page and its scripts"]
+  end
+  subgraph Browser["Browser: extension sandbox"]
+    CS["Content script (isolated world)"]
+    BG["Background worker: scoring"]
+    UI["Popup and options pages"]
+    STORE[("storage.sync: settings, allowlist / storage.session: latest result")]
+    MODEL[["Bundled model, public suffix list, known-sites list"]]
+  end
+  subgraph Server["Backend (separate from the extension)"]
+    API["FastAPI: /predict, /predict/email, /check-live"]
+    DASH["Dash dashboard"]
+    PKL[["Pickled models (joblib)"]]
+  end
+  FEED[("OpenPhish feed")]
+
+  PAGE -- "DOM is read, never executed" --> CS
+  CS -- "plain-data snapshot / hovered link" --> BG
+  BG --- MODEL
+  UI -- "get-result" --> BG
+  UI --- STORE
+  BG --- STORE
+  DASH --> API
+  API --- PKL
+  API -- "HTTPS, fixed URL" --> FEED
+```
+
+Trust boundaries that matter:
+
+1. **Web page to content script.** The page controls the DOM the content script reads. Everything it sends is attacker-influenced.
+2. **Content script to background worker.** A message channel. The worker treats the snapshot as untrusted and re-validates it.
+3. **Internet to backend API.** Anyone who can reach the port can send text to it.
+4. **Repository and CI to the shipped artifacts.** Dependencies, pickled models and Actions run with the project's credentials.
+
+The extension never contacts the backend. It scores everything on-device, and its only `fetch` loads files bundled with it.
+
+## 3. Attack surface
+
+| Entry point | Who controls the input | Parsed by |
+|---|---|---|
+| Page DOM (title, forms, iframes, meta refresh, first 5,000 characters of text) | Page author | `content.js`, then `pagesignals.js` |
+| Link `href` on hover | Page author | `urlparse.js`, `scorer.js` |
+| `runtime.onMessage` | Any extension script | `background.js` |
+| `POST /predict`, `/check-live` (up to 2,048 characters) | Any network client | model, `urlparse` |
+| `POST /predict/email` (up to 50,000 characters) | Any network client | Python `email` parser, regexes in `email_heuristics.py` |
+| OpenPhish feed | Third party | `phishtank_api.py` |
+| Pickled `.pkl` model files | Whoever can write to the repo or image | `joblib.load` |
+| `requirements.txt`, Dockerfile, GitHub Actions | Maintainers and upstream registries | pip, Docker, GitHub |
+| `main.tf` | Maintainer | Terraform |
+
+## 4. STRIDE by component
+
+"Control" is something I verified in the code. "Gap" points to a finding in section 6.
+
+### 4.1 Content script and page
+
+| | Threat | Control | Gap |
+|---|---|---|---|
+| S | Page fakes the extension's UI | Badge lives in a closed shadow root with `pointer-events: none` | PS-05 |
+| T | Page changes the DOM to alter what is scanned | Snapshot is data only; `form.action` is read from the attribute so `<input name="action">` can't override it | PS-02 |
+| I | Page reads the verdict | Result is shown in a closed shadow root and sent back only to the content script's isolated world | |
+| D | Page floods the extension with events | Snapshot sends capped at 5 | PS-03 |
+| E | Page runs code in the extension | No `innerHTML`, `eval`, `new Function` or `document.write` anywhere in `src/`, `popup/` or `options/` (searched); all text is set with `textContent` | |
+
+### 4.2 Background worker and messaging
+
+| | Threat | Control | Gap |
+|---|---|---|---|
+| S | Another extension or site sends messages | `sender.id` must equal this extension's id | |
+| T | Malformed snapshot corrupts state | `sanitizeSnapshot` forces types, clips lengths and counts, and takes the URL from `sender.tab.url`, not from the message | |
+| T | Prototype tricks via `message.type` | Handlers are looked up with `Object.hasOwn` | |
+| I | One tab reads or overwrites another tab's result | | PS-04 |
+| D | Many `score-url` messages | Input length capped at 2,048; no rate limit | PS-03 |
+| E | Remote code | None: no remote scripts, no network, Manifest V3 default content security policy | |
+
+### 4.3 Popup, options and storage
+
+| | Threat | Control | Gap |
+|---|---|---|---|
+| T | Trusted-sites list too broad | Stored as registered domains | **PS-01** |
+| I | Browsing history stored | Only the latest result per tab, in `storage.session` (memory), removed when the tab closes | |
+| E | Over-broad permissions | Only `storage` and `activeTab`; no `host_permissions` | |
+
+### 4.4 Backend API
+
+| | Threat | Control | Gap |
+|---|---|---|---|
+| S | Spoofed client IP to dodge the limiter | `X-Forwarded-For` ignored unless `TRUSTED_PROXY_COUNT` is set, then only the Nth-from-last entry is used | PS-09 |
+| T | Oversized or malformed input | Pydantic limits (2,048 and 50,000 characters) | |
+| T | Forged authentication headers inside a pasted email | Only the topmost `Authentication-Results` is read; a "pass" never lowers the score | |
+| I | Server-side request forgery | `/check-live` only fetches a fixed OpenPhish URL; the user's URL is compared, never fetched | |
+| D | Expensive input | 60 requests per minute per IP; 10-second feed timeout with a 10-minute cache | **PS-06** |
+| E | Container escape and privilege | Image runs as a non-root `appuser`; CORS limited to listed origins and to GET and POST | |
+
+### 4.5 Build, dependencies and CI
+
+| | Threat | Control | Gap |
+|---|---|---|---|
+| T | Malicious or vulnerable dependency | Pinned versions, Dependabot weekly, `pip-audit` in CI | PS-08 |
+| T | Tampered model file | None | PS-08 |
+| E | Over-privileged workflow | Workflow `permissions: contents: read` | PS-08 |
+
+### 4.6 Cloud infrastructure (Terraform)
+
+| | Threat | Control | Gap |
+|---|---|---|---|
+| I | Database reachable from the internet | None | **PS-07** |
+| I | Data not encrypted at rest | None set | **PS-07** |
+| T | Image tag overwritten | None | PS-07 |
+
+## 5. Abuse cases
+
+| # | Attacker goal | Technique | Outcome today |
+|---|---|---|---|
+| A1 | Get a phishing login page rated safe | Host it on a shared host such as `blogspot.com`, and post credentials to a second blog on the same host | **Not flagged** (PS-01) |
+| A2 | Hide the real login form | Spend the extension's page re-checks with decoy form changes, then add the real form | Likely **not re-checked** (PS-02) |
+| A3 | Look verified | Draw a green "Risk 2/100" tooltip next to a malicious link | Possible; advisory tool only (PS-05) |
+| A4 | Slow the extension | Fire synthetic mouse events across thousands of links | Extension scores each one (PS-03) |
+| A5 | Take down the API | Send crafted 50 KB emails within the rate limit | Each request costs about 2 seconds of CPU (PS-06) |
+| A6 | Read the user's data from the extension | Page script tries to call the extension or read its UI | Blocked by the isolated world and closed shadow root |
+| A7 | Run code through the extension's UI | Put markup in a page title or brand name | Blocked: only `textContent` is used |
+| A8 | Spoof email authentication | Add a fake `Authentication-Results: dmarc=pass` lower in a pasted email | Ignored: only the topmost header is read |
+| A9 | Reach internal systems through the API | Submit internal URLs to `/check-live` | Not possible: the URL is never fetched |
+| A10 | Replace the model | Commit or substitute a modified `.pkl` | Executes on load, with no integrity check (PS-08) |
+
+## 6. Findings register
+
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. All findings are **open** as of the review date.
+
+### PS-01: Shared hosting counts as one site (Medium)
+
+The extension uses only the ICANN part of the public suffix list, so `evil-one.blogspot.com` and `other.blogspot.com` both become `blogspot.com`, and `me.github.io` becomes `github.io`.
+
+* **Effect:** "Trust this site" on one `github.io` page switches checking off for every GitHub Pages site. A password form on one `blogspot.com` page that posts to a different `blogspot.com` page raises no cross-site warning.
+* **Verified by:** running the real `scorer.js` and `pagesignals.js` on those inputs. The cross-site form case returned no signals.
+* **Fix:** use the private section of the public suffix list for the registered-domain step used by the allowlist and form checks. Add tests for `blogspot.com`, `github.io` and `vercel.app`.
+
+### PS-02: Page re-check limit can be used up (Medium)
+
+`content.js` sends at most 5 snapshots per page (`MAX_SENDS`). Late login forms trigger a re-send only while that budget lasts, and the newest snapshot replaces the old result.
+
+* **Effect:** a page can trigger four cheap DOM changes with a decoy password field, then add its real form. No further scan happens.
+* **Verified by:** code review. I have not demonstrated it in a browser.
+* **Fix:** throttle by time (one snapshot per interval, with a higher overall cap) instead of a fixed count, and send a snapshot when a password form is submitted.
+
+### PS-03: Synthetic events and unthrottled messages (Low)
+
+The hover handler does not check `event.isTrusted`, the per-page result cache has no size limit, and `score-url` has no rate limit.
+
+* **Effect:** a page can make the extension score arbitrary numbers of URLs, wasting CPU and memory. It cannot read the results.
+* **Verified by:** code review.
+* **Fix:** ignore events where `isTrusted` is false, cap the cache, and throttle `score-url` per tab.
+
+### PS-04: `get-result` accepts any tab id from any extension context (Low)
+
+The handler trusts `message.tabId` and `message.url`. Content scripts pass the `sender.id` check, so a compromised content script could read or overwrite another tab's stored result.
+
+* **Verified by:** code review. This needs a content-script compromise first.
+* **Fix:** accept `get-result` only from extension pages (no `sender.tab`), and derive the tab from the sender where possible.
+
+### PS-05: Look-alike badge (Low, accepted)
+
+A page can draw its own tooltip that looks like PhishSeeker's. A closed shadow root hides the real one from the page but cannot stop imitation.
+
+* **Decision:** accepted. The extension is advisory, and the README states it warns but does not block. Mention in user-facing docs that the toolbar badge and popup are the trusted places to look.
+
+### PS-06: Slow email link regex (Medium)
+
+`ANCHOR_PATTERN` in `email_heuristics.py` takes quadratic time on crafted input.
+
+* **Effect:** a 50 KB email made of repeated `<a ` takes about 1.9 seconds to parse, and repeated `<a href="x">` about 0.75 seconds. At the limit of 60 requests a minute, one client can keep a worker busy.
+* **Verified by:** timing the real pattern on those strings.
+* **Fix:** parse anchors with Python's `html.parser` instead of a regex, or cap the body length scanned for links, and lower the email size limit.
+
+### PS-07: Terraform defaults are unsafe (High if applied)
+
+`infra/main.tf` sets `publicly_accessible = true` on the RDS database, does not set `storage_encrypted`, sets `skip_final_snapshot = true`, hard-codes the `admin` username, and uses mutable ECR image tags. It defines no explicit security group rules.
+
+* **Status:** I found nothing showing this was ever applied, so the exposure is potential. The README roadmap already lists locking it down.
+* **Verified by:** reading the file.
+* **Fix:** make the database private, encrypt it, keep a final snapshot, use immutable tags with scan on push, and run `tfsec` or `checkov` in CI.
+
+### PS-08: Supply chain controls are partial (Medium)
+
+* Models are pickles loaded with `joblib.load`. A modified file runs code at startup. Nothing checks a hash.
+* GitHub Actions are pinned to major versions (for example `actions/checkout@v7`), not commit SHAs.
+* The dependency audit is advisory (`continue-on-error`) and covers Python only. There is no image scan and no static analysis such as CodeQL.
+* Dependabot does not watch `/extension`. This is low today because the extension has no dependencies.
+* **Verified by:** reading `ci.yml`, `dependabot.yml` and the loading code.
+* **Fix:** commit model hashes and verify them on load, pin actions by SHA, make the audit blocking, and add CodeQL and an image scan.
+
+### PS-09: Rate limiting is basic (Low)
+
+The limiter is in memory and per process, so it resets on restart and is not shared between workers. Behind a reverse proxy with the default `TRUSTED_PROXY_COUNT=0`, every user shares the proxy's IP and one bucket. The API has no authentication, which suits a local demo but not a public deployment.
+
+* **Fix:** document the proxy setting in the deployment steps, and use a shared store if you scale out.
+
+### PS-10: Detection can be evaded (Info)
+
+The model caught 86.7% of the live OpenPhish sample, so about one in eight current phishing URLs is missed, and the page rules are hand-set. This is a product limit, not a vulnerability, and the README's Known Limitations already covers it.
+
+## 7. Security requirements the code meets today
+
+* Request only the permissions the features need (`storage`, `activeTab`).
+* Send no data off the device from the extension.
+* Treat page data as untrusted: validate type and size before use, and take the page URL from the browser, not the page.
+* Never insert page-derived text as markup.
+* Run no remote or generated code in the extension.
+* Limit input size on every API field.
+* Do not follow user-supplied URLs from the server.
+* Run the container as a non-root user.
+* Keep the CI token read-only.
+
+## 8. What is tested
+
+| Area | Automated tests |
+|---|---|
+| URL scoring parity between the Python model and the JavaScript port | `extension/test/parity.test.mjs` (about 2,000 URLs) |
+| Page signals | `extension/test/signals.test.mjs` |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (66 tests) |
+
+**Not tested:** `content.js` and `background.js` in a real browser, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. Findings PS-01 to PS-04 should each get a regression test when fixed.
+
+## 9. Not assessed
+
+* A browser-level test of the extension on real pages.
+* Regex behavior in the rest of the email code beyond the pattern in PS-06.
+* The Dash dashboard's own request handling.
+* The correctness of the bundled public suffix list and known-sites list against current upstream versions.
+* Any deployed environment, since I found none.
+
+## 10. Suggested order of fixes
+
+1. PS-01 and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
+2. PS-06: a small change that removes a cheap denial of service.
+3. PS-03 and PS-04: small hardening changes.
+4. PS-07 and PS-08: needed before any real deployment.

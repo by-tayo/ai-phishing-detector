@@ -371,7 +371,7 @@ PhishSeeker (`extension/`) brings the detector into Firefox and Chrome. It score
 
 PhishSeeker checks **links and pages**, not emails. To scan an email, use the `/predict/email` endpoint or the dashboard's Email Scanner tab, which also read the sender, headers and SPF/DKIM/DMARC results that a webmail page doesn't show.
 
-It warns but doesn't block. Build, load and publishing steps are in [`extension/README.md`](extension/README.md); the privacy policy is [`extension/PRIVACY.md`](extension/PRIVACY.md).
+It warns but doesn't block. Build, load and publishing steps are in [`extension/README.md`](extension/README.md); the privacy policy is [`extension/PRIVACY.md`](extension/PRIVACY.md). The security review (architecture, STRIDE threat model, abuse cases and open findings) is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
 
 ```bash
 cd extension && npm run build && npm test
