@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -31,3 +34,56 @@ jobs:
       - name: Run tests
         run: |
           pytest -q
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test and build the extension
+        working-directory: extension
+        run: |
+          npm test
+          npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t phishing-detector .
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name api -p 8000:8000 phishing-detector
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/ && break; sleep 2; done
+          curl -sf -X POST http://localhost:8000/predict \
+            -H 'content-type: application/json' \
+            -d '{"text":"https://www.paypa1-secure-login.com"}' | grep -q '"is_phishing":true'
+          docker logs api
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    # Advisory for now: surfaces known vulnerabilities without blocking merges.
+    continue-on-error: true
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Audit runtime dependencies
+        run: |
+          pip install pip-audit
+          pip-audit -r phishing-detector/backend/requirements.txt
