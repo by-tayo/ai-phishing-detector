@@ -1,6 +1,11 @@
 import re
 from email import message_from_string
 from email.utils import parseaddr
+from urllib.parse import urlsplit
+
+import tldextract
+
+_EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 URL_PATTERN = re.compile(r"https?://[^\s\"'<>\)]+", re.IGNORECASE)
 ANCHOR_PATTERN = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
@@ -92,6 +97,25 @@ def _domain_of(address: str) -> str:
     return address.split("@")[-1].lower() if "@" in address else ""
 
 
+def _hostname(url: str) -> str:
+    try:
+        return (urlsplit(url.strip()).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _same_site(host_a: str, host_b: str) -> bool:
+    """True if both hosts belong to the same registered domain.
+
+    Compared on the registered domain, not a substring, so 'click.paypal.com'
+    matches 'www.paypal.com' but 'paypal.com.evil.cn' does not match 'paypal.com'.
+    IP addresses and other hosts with no registered domain must match exactly.
+    """
+    site_a = _EXTRACT(host_a).registered_domain or host_a
+    site_b = _EXTRACT(host_b).registered_domain or host_b
+    return site_a == site_b
+
+
 def find_mismatched_links(html: str) -> list:
     mismatches = []
     for href, visible_text in ANCHOR_PATTERN.findall(html or ""):
@@ -99,14 +123,43 @@ def find_mismatched_links(html: str) -> list:
         visible_urls = URL_PATTERN.findall(visible)
         if not visible_urls:
             continue
-        visible_domain = _domain_of(visible_urls[0].split("/")[2]) if "://" in visible_urls[0] else ""
-        try:
-            href_domain = href.split("/")[2].lower() if "://" in href else href.lower()
-        except IndexError:
-            href_domain = href.lower()
-        if visible_domain and href_domain and visible_domain not in href_domain:
+        visible_host = _hostname(visible_urls[0])
+        href_host = _hostname(href)
+        if visible_host and href_host and not _same_site(visible_host, href_host):
             mismatches.append({"visible_text": visible, "actual_url": href})
     return mismatches
+
+
+_AUTH_METHOD = re.compile(r"\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.IGNORECASE)
+_COMMENT = re.compile(r"\([^)]*\)")
+
+
+def parse_authentication(msg) -> dict:
+    """SPF, DKIM and DMARC results from the email's Authentication-Results header.
+
+    Only the topmost header is read: each mail server adds its own above the
+    ones already there, so the top one comes from the receiving server, while a
+    sender can plant extra headers further down. When several DKIM signatures
+    are present the best result wins, since one failing signature is common on
+    forwarded mail. Returns e.g. {"spf": "pass", "dkim": "fail", "dmarc": "fail"}.
+    """
+    headers = msg.get_all("Authentication-Results") or []
+    results = {}
+    if headers:
+        for segment in str(headers[0]).split(";")[1:]:  # the first part is the server's name
+            match = _AUTH_METHOD.match(_COMMENT.sub(" ", segment))
+            if not match:
+                continue
+            method, result = match.group(1).lower(), match.group(2).lower()
+            if method == "dkim" and results.get("dkim") == "pass":
+                continue
+            results[method] = result
+
+    if "spf" not in results:
+        received_spf = str(msg.get("Received-SPF", "")).strip().split(" ", 1)[0].lower()
+        if received_spf in {"pass", "fail", "softfail", "neutral", "none", "temperror", "permerror"}:
+            results["spf"] = received_spf
+    return results
 
 
 def analyze_email(raw_email: str) -> dict:
@@ -176,10 +229,27 @@ def analyze_email(raw_email: str) -> dict:
         reasons.append("Link points directly to an IP address instead of a domain")
         score += 0.2
 
+    # Only failures raise the score. A "pass" never lowers it, because a sender
+    # can forge the header that says so, and most pasted emails have no result.
+    authentication = parse_authentication(msg)
+    if authentication.get("dmarc") == "fail":
+        reasons.append("DMARC check failed: the sender's domain did not authorize this message")
+        score += 0.3
+    if authentication.get("spf") == "fail":
+        reasons.append("SPF check failed: the sending server isn't authorized for the sender's domain")
+        score += 0.2
+    elif authentication.get("spf") == "softfail":
+        reasons.append("SPF soft-failed: the sending server is probably not authorized for the sender's domain")
+        score += 0.1
+    if authentication.get("dkim") == "fail":
+        reasons.append("DKIM signature failed verification: the message may have been altered or forged")
+        score += 0.2
+
     score = min(round(score, 4), 1.0)
 
     return {
         "score": score,
+        "authentication": authentication,
         "reasons": reasons,
         "from_address": from_addr or None,
         "reply_to": reply_addr or None,

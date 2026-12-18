@@ -1,0 +1,8 @@
+body { font: 15px/1.5 system-ui, sans-serif; color: #1b1f23; max-width: 640px; margin: 32px auto; padding: 0 16px; }
+h1 { font-size: 22px; }
+h2 { font-size: 16px; margin-top: 28px; }
+label { display: block; margin: 10px 0; }
+ul { padding: 0; list-style: none; }
+li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #e5e8eb; }
+button { font: inherit; padding: 3px 10px; border: 1px solid #c9d1d9; border-radius: 6px; background: #f6f8fa; cursor: pointer; }
+.hint { color: #57606a; font-size: 13px; }

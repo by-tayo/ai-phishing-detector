@@ -28,6 +28,7 @@ class EmailResponse(BaseModel):
     text_model_confidence: float
     heuristic_score: float
     reasons: list[str]
+    authentication: dict[str, str] = Field(default_factory=dict)
     links: list[LinkResult]
     sender: str | None = None
     subject: str | None = None

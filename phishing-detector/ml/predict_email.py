@@ -13,9 +13,13 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EMAIL_MODEL_PATH = os.path.join(BASE_DIR, "email_phishing_model.pkl")
 EMAIL_VECTORIZER_PATH = os.path.join(BASE_DIR, "email_vectorizer.pkl")
 
-TEXT_WEIGHT = 0.5
-LINK_WEIGHT = 0.3
-HEURISTIC_WEIGHT = 0.2
+# The text model was trained on Enron (about 2001) vs. Nazario phishing, and on
+# modern email (ml/data/modern_email_eval.jsonl) it is close to a coin flip
+# (AUC 0.59), while link scores (0.84) and heuristics (0.74) carry real signal.
+# So the text model gets the smallest vote. See ml/evaluate_modern_email.py.
+TEXT_WEIGHT = 0.2
+LINK_WEIGHT = 0.5
+HEURISTIC_WEIGHT = 0.3
 
 _email_model = joblib.load(EMAIL_MODEL_PATH)
 _email_vectorizer = joblib.load(EMAIL_VECTORIZER_PATH)
@@ -60,6 +64,7 @@ def predict_email(raw_email: str) -> dict:
         "text_model_confidence": round(text_score, 4),
         "heuristic_score": heuristic_score,
         "reasons": analysis["reasons"],
+        "authentication": analysis["authentication"],
         "links": links,
         "sender": analysis["from_address"],
         "subject": analysis["subject"],

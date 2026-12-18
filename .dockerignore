@@ -1,6 +1,6 @@
 # ============================================
 # .dockerignore — AI Phishing Detector
-# Excludes unnecessary files from Docker build
+# Build context is the repo root: docker build -t phishing-detector .
 # ============================================
 
 # Python cache and bytecode
@@ -16,17 +16,16 @@ env/
 .venv/
 
 # Terraform files — sensitive, never in Docker
-*.tfstate
-*.tfstate.backup
-*.tfvars
-.terraform/
-.terraform.lock.hcl
-backend/infra/
+**/*.tfstate
+**/*.tfstate.backup
+**/*.tfvars
+**/.terraform/
+**/.terraform.lock.hcl
+phishing-detector/backend/infra/
 
 # Environment variables — sensitive
-.env
-.env.local
-.env.production
+**/.env
+**/.env.*
 
 # Git files
 .git/
@@ -34,9 +33,9 @@ backend/infra/
 .gitattributes
 
 # Large data files — not needed in container
-ml/data/*.csv
-ml/data/*.zip
-ml/data/*.gz
+phishing-detector/ml/data/*.csv
+phishing-detector/ml/data/*.zip
+phishing-detector/ml/data/*.gz
 
 # Jupyter notebooks
 *.ipynb
@@ -44,10 +43,12 @@ ml/notebooks/
 
 # Test files
 tests/
-test_*.py
+**/test_*.py
 
-# Documentation
-*.md
+# Documentation and images
+images/
+**/*.png
+**/*.md
 *.pdf
 *.docx
 docs/
@@ -69,6 +70,9 @@ node_modules/
 # Logs
 *.log
 logs/
+
+# Dash frontend and training-only scripts are not needed by the API
+phishing-detector/ml/my_dash_app_frontend/
 
 # Large zip files
 *.zip

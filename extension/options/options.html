@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PhishSeeker settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <h1>PhishSeeker settings</h1>
+    <label><input type="checkbox" id="pageAnalysis"> Check pages for warning signs (login forms, hidden frames, fake alerts)</label>
+    <label><input type="checkbox" id="hoverBadges"> Show a risk badge when I hover over a link</label>
+    <h2>Trusted sites</h2>
+    <p class="hint">Sites you trust are never checked. Add only sites you are sure about.</p>
+    <ul id="allowlist"></ul>
+    <p id="empty" class="hint">No trusted sites yet.</p>
+    <h2>Privacy</h2>
+    <p class="hint">Scoring runs entirely in your browser. This extension makes no network requests and sends no URLs or page content anywhere.</p>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

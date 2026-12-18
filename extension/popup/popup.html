@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PhishSeeker</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div id="gauge" class="gauge" role="img" aria-label="Risk score"><span id="score">–</span></div>
+      <div>
+        <h1 id="level">Checking…</h1>
+        <p id="host" class="host"></p>
+      </div>
+    </header>
+    <p class="breakdown" id="breakdown" hidden></p>
+    <ul id="reasons"></ul>
+    <footer>
+      <button id="allow" type="button" hidden>Trust this site</button>
+      <a id="settings" href="#">Settings</a>
+    </footer>
+    <p class="note">Risk score is a heuristic from the URL model and page checks, not a probability. Everything runs on your device.</p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

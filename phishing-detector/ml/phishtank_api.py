@@ -1,3 +1,4 @@
+import threading
 import time
 from urllib.parse import urlsplit, urlunsplit
 
@@ -7,6 +8,7 @@ OPENPHISH_FEED_URL = "https://openphish.com/feed.txt"
 CACHE_TTL_SECONDS = 600
 
 _cache = {"urls": None, "fetched_at": 0.0}
+_refresh_lock = threading.Lock()
 
 
 def _normalize_url(url: str) -> str:
@@ -16,19 +18,36 @@ def _normalize_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
 
 
+def _is_fresh(now: float) -> bool:
+    return _cache["urls"] is not None and (now - _cache["fetched_at"]) < CACHE_TTL_SECONDS
+
+
 def _get_feed() -> set:
-    """Fetch the OpenPhish feed, cached for CACHE_TTL_SECONDS to avoid hammering it."""
-    now = time.time()
-    if _cache["urls"] is not None and (now - _cache["fetched_at"]) < CACHE_TTL_SECONDS:
+    """Fetch the OpenPhish feed, cached for CACHE_TTL_SECONDS to avoid hammering it.
+
+    The lock makes concurrent requests share one refresh. If a refresh fails
+    but an older copy exists, the older copy is served rather than an error.
+    """
+    if _is_fresh(time.time()):
         return _cache["urls"]
 
-    response = requests.get(OPENPHISH_FEED_URL, timeout=10)
-    response.raise_for_status()
-    urls = {_normalize_url(line) for line in response.text.splitlines() if line.strip()}
+    with _refresh_lock:
+        now = time.time()
+        if _is_fresh(now):
+            return _cache["urls"]
 
-    _cache["urls"] = urls
-    _cache["fetched_at"] = now
-    return urls
+        try:
+            response = requests.get(OPENPHISH_FEED_URL, timeout=10)
+            response.raise_for_status()
+        except requests.RequestException:
+            if _cache["urls"] is not None:
+                return _cache["urls"]
+            raise
+
+        urls = {_normalize_url(line) for line in response.text.splitlines() if line.strip()}
+        _cache["urls"] = urls
+        _cache["fetched_at"] = now
+        return urls
 
 
 def check_url_live(url: str):
@@ -43,14 +62,14 @@ def check_url_live(url: str):
             "checked": True,
             "source": "OpenPhish",
         }
-    except requests.RequestException as e:
+    except requests.RequestException:
         return {
             "url": url,
             "in_database": False,
             "verified": False,
             "checked": False,
             "source": "OpenPhish",
-            "error": str(e),
+            "error": "Live feed unavailable",
         }
 
 
