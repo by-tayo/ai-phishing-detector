@@ -7,8 +7,17 @@ import tldextract
 
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
+# Every link in an email is scored by the URL model (about 1.3 ms each), so an email with thousands of
+# distinct links would cost seconds of CPU. Only this many are scored; going over it is itself a warning sign.
+MAX_LINKS_SCORED = 200
+
 URL_PATTERN = re.compile(r"https?://[^\s\"'<>\)]+", re.IGNORECASE)
-ANCHOR_PATTERN = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+# Anchor search is done in steps (see _find_anchors) instead of one big regex: a pattern such as
+# `<a\s[^>]*href=...(.*?)</a>` retries from every "<a " and takes quadratic time on crafted emails.
+_ANCHOR_OPEN = re.compile(r"<a\s", re.IGNORECASE)
+_HREF_EQUALS = re.compile(r"href=", re.IGNORECASE)
+_ANCHOR_TAG = re.compile(r"<a\s[^>]*href=[\"']([^\"']+)[\"'][^>]*>", re.IGNORECASE)
+_ANCHOR_CLOSE = re.compile(r"</a>", re.IGNORECASE)
 IP_HOST_PATTERN = re.compile(r"^https?://\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}")
 
 URGENCY_PHRASES = [
@@ -66,7 +75,64 @@ def extract_urls(text: str) -> list:
 
 
 def _strip_html_tags(text: str) -> str:
-    return re.sub(r"<[^>]+>", " ", text or "")
+    """Replace every `<...>` tag with a space, in one pass.
+
+    Same result as `re.sub(r"<[^>]+>", " ", text)`, which retries from every "<" and takes
+    quadratic time on input like "<<<<...". A "<" with no ">" after it stays as plain text.
+    """
+    text = text or ""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        lt = text.find("<", i)
+        if lt == -1:
+            break
+        gt = text.find(">", lt + 1)
+        if gt == -1:
+            break
+        if gt == lt + 1:  # "<>" is not a tag
+            out.append(text[i:gt + 1])
+            i = gt + 1
+            continue
+        out.append(text[i:lt])
+        out.append(" ")
+        i = gt + 1
+    out.append(text[i:])
+    return "".join(out)
+
+
+def _find_anchors(html: str) -> list:
+    """Return (href, inner_html) for each <a ... href="..."> ... </a>, in linear time.
+
+    Gives the same results as the old regex `<a\\s[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>`:
+    only quoted hrefs count, a ">" may appear inside the quoted href, an anchor needs a
+    closing </a>, and an <a> opened inside another anchor is part of the outer one's text.
+    """
+    html = html or ""
+    anchors = []
+    pos = 0
+    while True:
+        opening = _ANCHOR_OPEN.search(html, pos)
+        if not opening:
+            break
+        start = opening.start()
+        tag_end = html.find(">", start)
+        href_at = _HREF_EQUALS.search(html, start)
+        if tag_end == -1 or href_at is None:
+            break  # nothing later can match either
+        if href_at.start() >= tag_end:
+            pos = tag_end + 1  # no href in this tag, and none in any "<a " before the same ">"
+            continue
+        tag = _ANCHOR_TAG.match(html, start)
+        if not tag:
+            pos = tag_end + 1  # every "<a " before the same ">" fails the same way
+            continue
+        close = _ANCHOR_CLOSE.search(html, tag.end())
+        if not close:
+            break  # no later anchor can be closed either
+        anchors.append((tag.group(1), html[tag.end():close.start()]))
+        pos = close.end()
+    return anchors
 
 
 def _extract_body(msg) -> str:
@@ -118,7 +184,7 @@ def _same_site(host_a: str, host_b: str) -> bool:
 
 def find_mismatched_links(html: str) -> list:
     mismatches = []
-    for href, visible_text in ANCHOR_PATTERN.findall(html or ""):
+    for href, visible_text in _find_anchors(html):
         visible = _strip_html_tags(visible_text).strip()
         visible_urls = URL_PATTERN.findall(visible)
         if not visible_urls:
@@ -216,6 +282,11 @@ def analyze_email(raw_email: str) -> dict:
         score += 0.1
 
     urls = extract_urls(body)
+    if len(urls) > MAX_LINKS_SCORED:
+        reasons.append(
+            f"Unusually many distinct links ({len(urls)}); only the first {MAX_LINKS_SCORED} were scored"
+        )
+        score += 0.15
 
     mismatched_links = find_mismatched_links(body)
     if mismatched_links:

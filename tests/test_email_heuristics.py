@@ -180,3 +180,94 @@ def test_malformed_authentication_headers_never_raise(header):
 
     assert isinstance(result["authentication"], dict)
     assert 0.0 <= result["score"] <= 1.0
+
+
+# --- Regression tests for the quadratic-time regexes (threat model PS-06) -------------------
+
+import random
+import re
+import time
+
+from ml.email_heuristics import _find_anchors, _strip_html_tags
+
+_OLD_ANCHOR = re.compile(r'<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_OLD_STRIP = re.compile(r"<[^>]+>")
+
+_PIECES = [
+    "<a href=\"http://a.com\">", "<a href='http://b.com/x'>", "<A HREF=\"http://c.com\" class=\"k\">", "<a name=\"n\">",
+    "<a\thref=\"http://t.com\">", "</a>", "</A>", "<b>", "</b>", "<br/>", "<<", ">", "<>", "<", "text", " http://v.com/p ",
+    "\n", "<a href=http://unquoted.com>", "<ab href=\"http://x.com\">", "<!-- c -->", "&amp;", "<a href=\"\">",
+    "<a href=\"http://g.com/?x>y\">", "</a >", "<</a>", "<a href=\"u\" href=\"v\">", "<a ",
+]
+
+
+def _random_html(rng: random.Random) -> str:
+    return "".join(rng.choice(_PIECES) for _ in range(rng.randint(0, 14)))
+
+
+def test_find_anchors_matches_the_old_regex_on_random_html():
+    rng = random.Random(1234)
+    for _ in range(4000):
+        html = _random_html(rng)
+        assert _find_anchors(html) == _OLD_ANCHOR.findall(html), html
+
+
+def test_strip_html_tags_matches_the_old_regex_on_random_html():
+    rng = random.Random(5678)
+    for _ in range(4000):
+        html = _random_html(rng)
+        assert _strip_html_tags(html) == _OLD_STRIP.sub(" ", html), html
+
+
+def test_strip_html_tags_handles_empty_and_none():
+    assert _strip_html_tags("") == ""
+    assert _strip_html_tags(None) == ""
+
+
+def test_nested_and_unclosed_anchors():
+    nested = '<a href="http://outer.com">go <a href="http://inner.com">here</a> now</a>'
+    assert [h for h, _ in _find_anchors(nested)] == ["http://outer.com"]
+    assert _find_anchors('<a href="http://x.com">never closed') == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "<a " * 16_666,
+        '<a href="x">' * 4_166,
+        "<" * 50_000,
+        "<a href=\"x\">" + "y" * 49_000,
+        ("<a href=\"http://p.com\">http://" + "q" * 40 + "<") * 1_000,
+    ],
+    ids=["repeated-anchor-open", "repeated-anchor-with-href", "many-less-than", "long-unclosed-anchor", "unterminated-tags"],
+)
+def test_crafted_50kb_email_bodies_are_parsed_quickly(payload):
+    # The old regexes took 0.8 to 1.9 seconds on these inputs; a single pass takes milliseconds.
+    started = time.perf_counter()
+    find_mismatched_links(payload)
+    _strip_html_tags(payload)
+    assert time.perf_counter() - started < 0.25
+
+
+def test_email_with_thousands_of_links_is_capped_and_fast():
+    from ml.email_heuristics import MAX_LINKS_SCORED
+    from ml.predict_email import predict_email
+
+    body = " ".join(f"http://a{i}.com/" for i in range(5000))
+    raw = "From: a@b.com\nSubject: hi\n\n" + body[:49_000]
+
+    started = time.perf_counter()
+    result = predict_email(raw)
+    elapsed = time.perf_counter() - started
+
+    assert len(result["links"]) == MAX_LINKS_SCORED
+    assert any("Unusually many distinct links" in reason for reason in result["reasons"])
+    assert elapsed < 2.0  # scoring all ~2,800 links took about 3.8 seconds
+
+
+def test_normal_email_has_no_link_cap_warning():
+    from ml.predict_email import predict_email
+
+    result = predict_email("From: a@b.com\nSubject: hi\n\nSee http://example.com/a and http://example.org/b")
+    assert len(result["links"]) == 2
+    assert not any("Unusually many" in reason for reason in result["reasons"])
