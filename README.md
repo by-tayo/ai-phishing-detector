@@ -9,7 +9,7 @@ The pipeline:
 * Combines **character n-gram TF-IDF** with **hand-built URL features**: raw IP hosts, lookalike brand domains (`paypa1`, `chase-verify`), brand names outside the real domain (`apple.com.evil.cn`), punycode, `@` tricks and abuse-prone domain endings.
 * Checks a **known-site list** (Tranco top domains and hosts) before the model, so `paypal.com/signin` isn't flagged, while free hosting, link shorteners and redirect links are never trusted.
 * Trains a dedicated **email text classifier** (TF-IDF + Random Forest) on a labeled phishing/legitimate email corpus.
-* Runs rule-based **email header and content heuristics** (sender/reply-to mismatches, brand impersonation, urgency language, mismatched links, IP-based links) and scores every link in the email with the URL model.
+* Runs rule-based **email header and content heuristics** (sender/reply-to mismatches, brand impersonation, urgency language, mismatched links, IP-based links, failed SPF/DKIM/DMARC) and scores every link in the email with the URL model.
 * Explains every verdict with **plain-English reasons**.
 * Exposes predictions via a **FastAPI REST API** and an interactive **Plotly Dash dashboard** with URL and Email scanner tabs.
 * Ships **PhishSeeker**, a Firefox/Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
@@ -73,7 +73,8 @@ ai-phishing-detector/
 │   │   │   ├── build_top_domains.py     # Builds the Tranco known-site lists
 │   │   │   ├── build_email_dataset.py   # Builds email_dataset.csv (Hugging Face)
 │   │   │   ├── top_domains.txt          # Tranco top 10,000 domains (generated)
-│   │   │   └── top_hosts.txt            # Tranco top 50,000 hosts (generated)
+│   │   │   ├── top_hosts.txt            # Tranco top 100,000 hosts (generated)
+│   │   │   └── modern_email_eval.jsonl  # 56 hand-written modern emails for testing the email model
 │   │   ├── models/
 │   │   │   └── phishing-bert/           # DistilBERT configuration files (first version)
 │   │   ├── my_dash_app_frontend/        # Plotly Dash frontend (URL + Email tabs)
@@ -81,6 +82,8 @@ ai-phishing-detector/
 │   │   │   └── assets/style.css
 │   │   ├── requirements.txt             # Training, dashboard and DistilBERT dependencies
 │   │   ├── export_js_model.py           # Exports the URL model + test fixture for the extension
+│   │   ├── evaluate_modern_email.py     # Tests the email model on modern legitimate and phishing email
+│   │   ├── evaluate_live_feed.py        # Measures how much of today's OpenPhish feed the URL model catches
 │   │   ├── preprocess.py                # URL cleanup, features, known-site check
 │   │   ├── train.py                     # URL model training + honest evaluation
 │   │   ├── predict.py                   # URL prediction from the command line
@@ -145,8 +148,8 @@ Because `www.` and https lean toward the legitimate side, and attackers can add 
 [Tranco](https://tranco-list.eu/) is a research ranking of popular websites, designed to be harder to manipulate than older lists.
 
 * `top_domains.txt`: the top 10,000 registered domains.
-* `top_hosts.txt`: the top 50,000 full host names, from the Tranco list that includes subdomains.
-* Each file records the Tranco list ID it came from.
+* `top_hosts.txt`: the top 100,000 full host names, from the Tranco list that includes subdomains. Matching is on the exact host, so `docs.python.org` is trusted but a made-up `anything.python.org` is not.
+* Each file records the Tranco list ID it came from. To rebuild from a specific list instead of the newest, set `TRANCO_HOSTS_ID` (and `TRANCO_DOMAINS_ID`).
 * Free hosting, file sharing, form builders and URL shorteners (`blogspot.com`, `github.io`, `app.link`, `tumblr.com`, `sites.google.com`, `bit.ly`...) are removed, because anyone can publish a page there.
 
 ### Emails: Phishing Email Dataset (Hugging Face)
@@ -181,14 +184,26 @@ Because `www.` and https lean toward the legitimate side, and attackers can add 
 
 | Metric | Model only | With known-site check |
 |---|---|---|
-| Accuracy | 90.75% | 91.08% |
-| Precision | 90.67% | 91.47% |
+| Accuracy | 90.75% | 91.23% |
+| Precision | 90.67% | 91.78% |
 | Recall | 87.93% | 87.82% |
-| F1 | 89.28% | 89.61% |
-| Safe URLs wrongly flagged | 84 | 76 |
+| F1 | 89.28% | 89.76% |
+| Safe URLs wrongly flagged | 84 | 73 |
 | Phishing URLs missed | 112 | 113 |
 
-The known-site check removes 8 false alarms at the cost of 1 missed phishing URL. An earlier version trusted any subdomain of a popular domain; it removed more false alarms but missed 54 more phishing URLs hosted on platforms like `app.link` and `tumblr.com`, so it was replaced with the host-level rule.
+The known-site check removes 11 false alarms at the cost of 1 missed phishing URL. An earlier version trusted any subdomain of a popular domain; it removed more false alarms but missed 54 more phishing URLs hosted on platforms like `app.link` and `tumblr.com`, so it was replaced with the host-level rule.
+
+**Why the host list has 100,000 entries.** The list size was measured on the same held-out split, not guessed:
+
+| Hosts trusted | False alarms | Misses | Phishing URLs trusted (all data) | Covers `docs.python.org` |
+|---|---|---|---|---|
+| 50,000 | 76 | 113 | 11 | no |
+| **100,000** | **73** | **113** | **11** | **yes** |
+| 200,000 | 73 | 113 | 12 | yes |
+| 400,000 | 73 | 113 | 14 | yes |
+| all ~942,000 | 72 | 115 | 16 | yes |
+
+Past 100,000 the list starts trusting phishing hosted on user-controlled subdomains (dynamic DNS, VPS and ISP hosting) while removing no more false alarms. Trusting every subdomain of a top-10,000 domain was also tried and rejected: it trusted 58-68 more phishing URLs in exchange for only 6-8 fewer false alarms.
 
 ![URL model confusion matrix](images/URL_confusion_matrix.png)
 
@@ -205,7 +220,18 @@ Email body text was converted to features using word-level TF-IDF (`max_features
 | Recall | 96.73% |
 | F1 Score | 96.29% |
 
-XGBoost validation log-loss on the same split dropped from 0.621 at round 0 to 0.113 by round 199. The Random Forest model is used as the primary email text classifier in `/predict/email`, combined with header/content heuristics and URL-model scoring of any links found in the email (see [API Endpoints](#-api-endpoints)).
+XGBoost validation log-loss on the same split dropped from 0.621 at round 0 to 0.113 by round 199.
+
+**These scores mostly measure "Enron vs. Nazario".** Enron is the only legitimate mail and it dates from about 2001, so the model can win by recognising the era. `ml/evaluate_modern_email.py` tests it on 56 hand-written present-day emails (38 legitimate: receipts, newsletters, 2FA codes, bank alerts that legitimately say "verify", password resets, personal mail; 18 phishing):
+
+| | False alarms on legitimate | Phishing caught |
+|---|---|---|
+| Text model alone | **24 of 38 (63%)** | 13 of 18 (72%) |
+| Combined verdict | 1 of 38 (3%) | 12 of 18 (67%) |
+
+On this set the text model is close to a coin flip (AUC 0.59), while link scores (0.84) and the header heuristics (0.74) carry real signal. So in `/predict/email` the text model now gets the smallest vote: **20% text model, 50% link scoring, 30% heuristics** (it was 50/30/20). That moved the combined verdict from 11 to 12 phishing emails caught with false alarms unchanged; the set is small, so treat that as indicative, not proof.
+
+Adding two modern synthetic email datasets to the training data did **not** fix this. The model reached 99.6% on a held-out slice of those datasets, because they are template-generated, but its accuracy on the hand-written emails stayed near 57%. Real modern legitimate mail legitimately says "account", "verify" and "sign in", so wording alone can't separate it from phishing. The difference is in the sender, the links and the authentication results, which is why SPF/DKIM/DMARC and link scoring matter more than the text model.
 
 ### DistilBERT Transformer (first version)
 
@@ -264,7 +290,7 @@ Not being in the feed doesn't prove a URL is safe; new phishing pages appear eve
 
 ### `POST /predict/email`
 
-Combined email phishing prediction: merges the email text classifier, sender/header heuristics, and URL scoring of every link in the email body. Accepts a raw RFC-822 email (headers + body, e.g. pasted from "Show Original") or just plain body text.
+Combined email phishing prediction: merges the email text classifier (20%), URL scoring of every link in the email body (50%), and sender/header heuristics including SPF, DKIM and DMARC results (30%). Accepts a raw RFC-822 email (headers + body, e.g. pasted from "Show Original") or just plain body text.
 
 ```jsonc
 // Request
@@ -273,7 +299,7 @@ Combined email phishing prediction: merges the email text classifier, sender/hea
 // Response
 {
   "is_phishing": true,
-  "confidence": 0.9614,
+  "confidence": 0.983,
   "text_model_confidence": 0.9253,
   "heuristic_score": 1,
   "reasons": [
@@ -283,6 +309,7 @@ Combined email phishing prediction: merges the email text classifier, sender/hea
     "Generic greeting used instead of a personalized name",
     "Link points directly to an IP address instead of a domain"
   ],
+  "authentication": {},
   "links": [
     { "url": "http://192.168.1.1/login", "is_phishing": true, "confidence": 0.9958 }
   ],
@@ -290,6 +317,8 @@ Combined email phishing prediction: merges the email text classifier, sender/hea
   "subject": "Urgent: Verify your account"
 }
 ```
+
+`authentication` holds the SPF, DKIM and DMARC results read from the email's `Authentication-Results` header (for example `{"spf": "fail", "dkim": "none", "dmarc": "fail"}`), and is empty when the pasted email has none. A failed DMARC adds 0.3 to the heuristic score, a failed SPF 0.2 (soft-fail 0.1) and a failed DKIM 0.2. Only the topmost header is read, because that is the one the receiving server added; a sender can plant extra headers further down. Only failures raise the score: a "pass" never lowers it, so a forged one can't hide anything.
 
 ### `POST /predict/transformer`
 
@@ -398,7 +427,7 @@ pip install -r phishing-detector/ml/requirements.txt
 
 ```bash
 python3 phishing-detector/ml/data/build_dataset.py
-python3 phishing-detector/ml/data/build_top_domains.py
+python3 phishing-detector/ml/data/build_top_domains.py   # newest Tranco list; set TRANCO_HOSTS_ID=PYP8J to rebuild the committed lists
 cd phishing-detector && python3 ml/data/build_email_dataset.py && cd ..
 ```
 
@@ -489,7 +518,7 @@ Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and 
 
 ## 🧪 Example Predictions
 
-URL results from the current model (`ml/train.py` hard cases, with the known-site check):
+URL results from the deployed model (`phishing_model.pkl`, refit on all data, with the known-site check). `ml/train.py` prints slightly different scores for the same URLs because it scores them with the model trained on the 80% training split:
 
 | URL | Result | Phishing score | Why |
 |---|---|---|---|
@@ -503,9 +532,9 @@ URL results from the current model (`ml/train.py` hard cases, with the known-sit
 | `https://github.com/by-tayo/ai-phishing-detector` | ✅ Safe | 0.0% | Known site |
 | `https://www.amazon.com/gp/your-account/order-history` | ✅ Safe | 0.0% | Known site |
 | `https://www.utsa.edu/` | ✅ Safe | 2.6% | Model |
-| `https://docs.python.org/3/library/email.html` | ⚠️ Phishing (wrong) | 84.9% | See [Known Limitations](#-known-limitations) |
+| `https://docs.python.org/3/library/email.html` | ✅ Safe | 0.0% | Known site (was a false alarm before the host list grew to 100,000) |
 
-The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URLs above as phishing and passed both lookalike domains (`paypa1-secure-login`, `chase-verify-account`) as safe. The current model gets 10 of these 11 right.
+The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URLs above as phishing and passed both lookalike domains (`paypa1-secure-login`, `chase-verify-account`) as safe. The current model gets all 11 right.
 
 ---
 
@@ -513,9 +542,9 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 
 * **URL text only (API and model).** The URL model never visits the page, so it can't see page content, certificates, or domain age. A clean-looking URL on an attacker's own domain can still pass. The browser extension adds simple page checks, but they are hand-set rules, not learned, and still can't see domain age or certificates.
 * **Content on trusted sites.** Phishing posted on a real, popular site (a shared Evernote note, an Instagram profile, an OAuth consent page on `login.microsoftonline.com`) passes the known-site check.
-* **Less popular legitimate subdomains.** The known-site check only trusts hosts in the Tranco top 50,000. Others, like `docs.python.org`, go to the model, which can be wrong (85% phishing).
-* **Dataset age and size.** The URL dataset is from 2021 and has about 11,000 URLs. Newer phishing patterns may be missed.
-* **Email dataset.** Legitimate emails come from Enron (around 2001) and phishing from the Nazario corpus, so the text model may partly be learning the difference between eras. Modern newsletters and receipts should be tested.
+* **Less popular legitimate subdomains.** The known-site check only trusts exact hosts in the Tranco top 100,000. Hosts outside it go to the model, which can wrongly flag legitimate subdomains. Trusting every subdomain of a popular domain was measured and rejected (see [ML Models & Results](#-ml-models--results)).
+* **Dataset age and size.** The URL dataset is from 2021 and has about 11,000 URLs. Measured against the live OpenPhish feed (`ml/evaluate_live_feed.py`, run on 2026-12-18), the model catches **86.7% of current phishing URLs (260 of 300)**; the feed changes daily, so re-run it for a fresh number. The misses are mostly lookalike endings such as `roblox.com.ss`, shared hosting such as `blogspot.com` and dynamic DNS, and ordinary-looking `.com` domains. Retraining on newer data wasn't done because the only legitimate URLs with realistic paths are from the 2021 benchmark, and mixing sources would bring back the "host-only vs. has-a-path" shortcut that broke the first version.
+* **Email text model.** It was trained on Enron (about 2001) and Nazario, and on modern email it is close to a coin flip, so it now carries only 20% of the email verdict (see [ML Models & Results](#-ml-models--results)). Scams with no links (gift-card requests, lottery and job-offer fraud) are still often missed: the combined verdict caught 12 of 18 phishing emails in the modern test set. Fixing the text model needs a corpus of real, modern legitimate email, which has no public source.
 * **DistilBERT** hasn't been retrained on the new URL dataset yet.
 
 ---
@@ -523,9 +552,10 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 ## 🚀 Possible Extensions
 
 * Retrain DistilBERT on `final_dataset.csv` and compare it with the current model on the same website-grouped test.
-* Train on a larger, more recent URL dataset combining multiple phishing sources.
+* Train on a larger, more recent URL dataset, once there is a source of recent legitimate URLs with realistic paths to pair with the newer phishing feeds. Re-measure with `ml/evaluate_live_feed.py`.
 * Add domain age and TLS certificate signals, and learn the extension's page-check weights from labeled pages instead of setting them by hand.
-* Evaluate the email model on modern legitimate email and add SPF/DKIM/DMARC checks from the `Authentication-Results` header.
+* Collect real modern legitimate email (with its headers) to retrain the text model and to tune the email weights on a larger set than the 56 hand-written emails.
+* Add phrase and pattern checks for scams with no links (gift cards, advance fees), tested on a separate set.
 * Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Firefox and Chrome stores.
 * Lock down the Terraform configuration (private RDS, encryption at rest).
 * Integrate the RDS MySQL database to log prediction history and build a scan dashboard.
