@@ -369,6 +369,8 @@ PhishSeeker (`extension/`) brings the detector into Firefox and Chrome. It score
 * **Trusted sites:** allowlist a site from the popup.
 * **Tested against Python:** `ml/export_js_model.py` generates the model files and a fixture of Python's own answers for about 2,000 URLs, and the JavaScript tests require the port to match.
 
+PhishSeeker checks **links and pages**, not emails. To scan an email, use the `/predict/email` endpoint or the dashboard's Email Scanner tab, which also read the sender, headers and SPF/DKIM/DMARC results that a webmail page doesn't show.
+
 It warns but doesn't block. Build, load and publishing steps are in [`extension/README.md`](extension/README.md); the privacy policy is [`extension/PRIVACY.md`](extension/PRIVACY.md).
 
 ```bash
