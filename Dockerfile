@@ -1,6 +1,6 @@
 # Build from the repo root:  docker build -t phishing-detector .
 # Use official Python 3.12 slim image for smaller size
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Set working directory inside container
 WORKDIR /app
