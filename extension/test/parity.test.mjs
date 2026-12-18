@@ -9,6 +9,7 @@ const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "
 const scorer = createScorer({
   model: read("../model/model.json"),
   psl: read("../model/psl.json"),
+  pslPrivate: read("../model/psl_private.json"),
   knownSites: read("../model/known_sites.json"),
 });
 const fixture = read("./fixtures/parity.json");
@@ -59,4 +60,22 @@ test("verdict and reasons match Python", () => {
     }
   }
   assert.deepEqual(failures.slice(0, 5), [], `${failures.length} mismatches`);
+});
+
+test("site key matches Python's private-suffix-aware split", () => {
+  const siteKeys = read("./fixtures/site_key.json");
+  assert.ok(siteKeys.length > 500, `only ${siteKeys.length} cases`);
+  const failures = siteKeys
+    .map((c) => ({ url: c.url, want: c.site_key, got: scorer.siteKey(c.url) }))
+    .filter((c) => c.got !== c.want);
+  assert.deepEqual(failures.slice(0, 5), [], `${failures.length} mismatches`);
+});
+
+test("the model's registered domain is still the ICANN-only one, so features keep matching", () => {
+  assert.equal(scorer.registeredDomain("https://evil.blogspot.com/"), "blogspot.com");
+  assert.equal(scorer.siteKey("https://evil.blogspot.com/"), "evil.blogspot.com");
+});
+
+test("createScorer refuses to run without the private suffix list", () => {
+  assert.throws(() => createScorer({ model: read("../model/model.json"), psl: read("../model/psl.json"), knownSites: read("../model/known_sites.json") }), TypeError);
 });

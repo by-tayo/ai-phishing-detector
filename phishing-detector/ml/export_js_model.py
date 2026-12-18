@@ -1,17 +1,21 @@
 """Export the URL model and its supporting data for the browser extension.
 
-Writes extension/model/*.json and extension/test/fixtures/parity.json. The
-fixture holds Python's own answers for a few thousand URLs, so the JavaScript
-port can be tested against the real model rather than trusted.
+Writes extension/model/*.json, extension/test/fixtures/parity.json and
+extension/test/fixtures/site_key.json. The fixtures hold Python's own answers
+for a few thousand URLs, so the JavaScript port can be tested against the real
+model rather than trusted.
 
 Run from the repo root:  python phishing-detector/ml/export_js_model.py
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import random
 import sys
 from pathlib import Path
+
+import tldextract
 
 ML_DIR = Path(__file__).resolve().parent
 REPO_DIR = ML_DIR.parent.parent
@@ -79,6 +83,65 @@ def export_psl() -> list[str]:
     if rules is None:
         rules = extractor.tlds(include_psl_private_domains=False)
     return sorted(rules)
+
+
+def export_psl_private() -> list[str]:
+    """Rules from the PSL's private section (github.io, blogspot.com, ...).
+
+    psl.json leaves these out on purpose: the model's features were trained with the
+    ICANN-only split. The extension only uses them to tell sites on shared hosting apart.
+    """
+    extractor = pp._EXTRACT._get_tld_extractor()
+    full = getattr(extractor, "tlds_incl_private", None)
+    if full is None:
+        full = extractor.tlds(include_psl_private_domains=True)
+    icann = getattr(extractor, "tlds_excl_private", None)
+    if icann is None:
+        icann = extractor.tlds(include_psl_private_domains=False)
+    return sorted(set(full) - set(icann))
+
+
+_SITE_EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
+
+
+def site_key(url: str) -> str:
+    """Like pp.registered_domain, but 'evil.blogspot.com' -> 'evil.blogspot.com' (not 'blogspot.com')."""
+    host = (pp._parts(url).hostname or "").lower()
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    ext = _SITE_EXTRACT(host)
+    return ".".join(p for p in (ext.domain, ext.suffix) if p) or host
+
+
+SITE_KEY_CASES = [
+    "https://evil-one.blogspot.com/a", "https://other.blogspot.com/", "https://blogspot.com/", "https://www.blogspot.com/",
+    "https://me.github.io/", "https://you.github.io/x", "https://github.io/", "https://a.b.github.io/",
+    "https://app.vercel.app/", "https://app2.vercel.app/", "https://x.netlify.app/", "https://x.pages.dev/",
+    "https://x.myshopify.com/", "https://x.herokuapp.com/", "https://x.web.app/", "https://x.firebaseapp.com/",
+    "https://bucket.s3.amazonaws.com/", "https://a.s3.us-east-1.amazonaws.com/", "https://x.azurewebsites.net/",
+    "https://x.workers.dev/", "https://x.wordpress.com/", "https://x.weebly.com/", "https://x.000webhostapp.com/",
+    "https://www.example.com/", "https://a.b.example.co.uk/", "https://www.bbc.co.uk/", "https://city.kobe.jp/",
+    "https://foo.kobe.jp/", "https://www.ck/", "https://a.b.ck/", "http://192.168.1.1/login", "http://[::1]/x",
+    "http://localhost/", "https://example.com./", "http://user:pw@x.github.io/", "http://x.github.io:8080/a",
+    "http://paypal.com@evil.github.io/login", "http://xn--pple-43d.com/", "", "http://", "ftp://x.github.io/",
+]
+
+
+def build_site_key_fixture(rng: random.Random) -> list[dict]:
+    urls = list(SITE_KEY_CASES)
+    rules = export_psl_private()
+    plain = [r for r in rules if not r.startswith(("*.", "!"))]
+    wild = [r[2:] for r in rules if r.startswith("*.")]
+    for rule in rng.sample(plain, min(300, len(plain))):
+        urls.append(f"https://{rng.choice(['a', 'my-site', 'x1'])}.{rule}/{rng.choice(['', 'login'])}")
+    for rule in rng.sample(wild, min(100, len(wild))):
+        urls.append(f"https://one.two.{rule}/")
+    for host in rng.sample(read_list(pp.TOP_HOSTS_PATH), 300):
+        urls.append("https://" + host + "/")
+    return [{"url": u, "site_key": site_key(u)} for u in urls]
 
 
 def read_list(path: Path) -> list[str]:
@@ -162,11 +225,13 @@ def main() -> None:
     pipe = pp.load_url_model()
     write_json(MODEL_DIR / "model.json", export_model(pipe))
     write_json(MODEL_DIR / "psl.json", export_psl())
+    write_json(MODEL_DIR / "psl_private.json", export_psl_private())
     write_json(MODEL_DIR / "known_sites.json", {
         "domains": read_list(pp.TOP_DOMAINS_PATH),
         "hosts": read_list(pp.TOP_HOSTS_PATH),
     })
     write_json(FIXTURE_DIR / "parity.json", build_fixture(pipe, random.Random(SEED)))
+    write_json(FIXTURE_DIR / "site_key.json", build_site_key_fixture(random.Random(SEED)))
 
 
 if __name__ == "__main__":
