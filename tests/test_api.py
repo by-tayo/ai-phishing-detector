@@ -133,3 +133,12 @@ def test_transformer_endpoint_reports_503_when_unavailable(monkeypatch):
     response = client.post("/predict/transformer", json={"text": "https://example.com"})
 
     assert response.status_code == 503
+
+
+def test_popular_subdomain_hosts_are_trusted_by_exact_host_only():
+    from ml.preprocess import known_domain
+
+    assert known_domain("https://docs.python.org/3/library/email.html")
+    # Trust is for the listed host, not every subdomain of its domain.
+    assert not known_domain("https://totally-made-up-host-1234.python.org/login")
+    assert not known_domain("https://docs.python.org.evil-host.cn/login")
