@@ -50,8 +50,12 @@ function charWbNgrams(text, minN, maxN) {
   return grams;
 }
 
-export function createScorer({ model, psl, knownSites }) {
+// psl: ICANN rules, the split the model was trained with. pslPrivate: the PSL's private section
+// (github.io, blogspot.com, ...), used only by siteKey() to tell sites on shared hosting apart.
+export function createScorer({ model, psl, pslPrivate, knownSites }) {
+  if (!Array.isArray(pslPrivate)) throw new TypeError("createScorer needs pslPrivate (model/psl_private.json)");
   const extract = createExtractor(psl);
+  const extractSite = createExtractor([...psl, ...pslPrivate]);
   const vocab = new Map(model.vocab.map((term, index) => [term, index]));
   const nTfidf = model.vocab.length;
   const brands = model.brands;
@@ -68,6 +72,18 @@ export function createScorer({ model, psl, knownSites }) {
     const host = parts(url).hostname || "";
     if (isIPAddress(host)) return host;
     const { domain, suffix } = extract(host);
+    return [domain, suffix].filter(Boolean).join(".") || host;
+  }
+
+  /**
+   * The owner of a page: like registeredDomain, but a site on shared hosting is its own owner,
+   * so 'evil.blogspot.com' and 'other.blogspot.com' differ. Use this to ask "same site?" (allowlist,
+   * cross-site form checks). Do not use it for model features, which expect the ICANN-only split.
+   */
+  function siteKey(url) {
+    const host = parts(url).hostname || "";
+    if (isIPAddress(host)) return host;
+    const { domain, suffix } = extractSite(host);
     return [domain, suffix].filter(Boolean).join(".") || host;
   }
 
@@ -185,5 +201,5 @@ export function createScorer({ model, psl, knownSites }) {
     return { probability: phishingProbability(url), known: false, reasons: explain(url) };
   }
 
-  return { scoreUrl, phishingProbability, knownDomain, explain, lexicalFeatures, registeredDomain, normalize };
+  return { scoreUrl, phishingProbability, knownDomain, explain, lexicalFeatures, registeredDomain, siteKey, normalize };
 }

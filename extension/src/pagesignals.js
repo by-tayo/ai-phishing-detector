@@ -45,14 +45,15 @@ function protocolOf(url) {
 
 /**
  * @param snapshot {url, title, hasPasswordField, forms:[{action, hasPassword}], iframes:[{src, hidden}], metaRefresh, text}
- * @param helpers {registeredDomain(url), brandDomains: {brand: [domains]}}
+ * @param helpers {registeredDomain(url), siteKey(url), brandDomains: {brand: [domains]}}
  * @returns {{id: string, points: number, reason: string}[]}
  */
-export function analyzeSnapshot(snapshot, { registeredDomain, brandDomains }) {
+export function analyzeSnapshot(snapshot, { registeredDomain, siteKey, brandDomains }) {
   const signals = [];
   const add = (id, reason) => signals.push({ id, points: POINTS[id], reason });
 
-  const pageDomain = registeredDomain(snapshot.url);
+  const pageDomain = registeredDomain(snapshot.url); // for brand checks: official brand domains are ICANN-level
+  const pageSite = siteKey(snapshot.url); // for "same site?": one blog on shared hosting is not another
   const pageProtocol = protocolOf(snapshot.url);
   const forms = snapshot.forms || [];
   const passwordForms = forms.filter((f) => f.hasPassword);
@@ -65,7 +66,7 @@ export function analyzeSnapshot(snapshot, { registeredDomain, brandDomains }) {
   const external = (action) => {
     const protocol = protocolOf(action);
     if (protocol !== "http" && protocol !== "https") return false;
-    return registeredDomain(action) !== pageDomain;
+    return siteKey(action) !== pageSite;
   };
 
   if (passwordForms.some((f) => external(f.action))) {
@@ -98,7 +99,7 @@ export function analyzeSnapshot(snapshot, { registeredDomain, brandDomains }) {
       try {
         absolute = new URL(target, snapshot.url).href;
       } catch {
-        // keep the raw value; registeredDomain handles junk
+        // keep the raw value; siteKey handles junk
       }
       if (external(absolute)) add("metaRefreshOffsite", "The page automatically redirects to another website");
     }

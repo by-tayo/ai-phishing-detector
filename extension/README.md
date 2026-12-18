@@ -7,7 +7,7 @@ Scores links and pages for phishing risk entirely on the device. It runs the sam
 * **Toolbar badge and popup:** a 0-100 risk score for the current page, a level (safe / suspicious / likely phishing), and the plain-English reasons.
 * **Hover badge:** hover a link to see the risk of where it goes before you click.
 * **Page checks:** a password field on an unencrypted page, a password form that posts to a different website or a raw IP, a brand name in the title of a login page on an unrelated domain, automatic redirects to another site, fake-alert wording, and hidden cross-site frames.
-* **Trusted sites:** allowlist a site from the popup; manage the list in settings.
+* **Trusted sites:** allowlist a site from the popup; manage the list in settings. Sites on shared hosting (`name.github.io`, `name.blogspot.com`, `name.vercel.app`) are allowlisted one by one, never as the whole host. Entries saved by earlier versions for a shared host such as `github.io` no longer match anything; remove them and allow the specific site again.
 
 ### How the score works
 
@@ -47,7 +47,7 @@ The Chrome build (`dist/chrome`) is not yet validated against the Chrome Web Sto
 
 ## How it is tested
 
-`model/` is generated from the trained pickle by `phishing-detector/ml/export_js_model.py`, which also writes `test/fixtures/parity.json`: Python's own features, probabilities, known-site flags and reasons for about 2,000 URLs, including malformed ones. `test/parity.test.mjs` requires the JavaScript port to match. Regenerate after retraining the model:
+`model/` is generated from the trained pickle by `phishing-detector/ml/export_js_model.py`, which also writes `test/fixtures/parity.json`: Python's own features, probabilities, known-site flags and reasons for about 2,000 URLs, including malformed ones. `test/parity.test.mjs` requires the JavaScript port to match. The same script writes `model/psl_private.json` (the Public Suffix List's private section, used only to tell sites on shared hosting apart) and `test/fixtures/site_key.json` to check that split the same way. Regenerate after retraining the model:
 
 ```bash
 python phishing-detector/ml/export_js_model.py

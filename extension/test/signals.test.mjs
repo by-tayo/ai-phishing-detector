@@ -8,8 +8,8 @@ import { createScorer } from "../src/scorer.js";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const model = read("../model/model.json");
-const scorer = createScorer({ model, psl: read("../model/psl.json"), knownSites: read("../model/known_sites.json") });
-const helpers = { registeredDomain: scorer.registeredDomain, brandDomains: model.brand_domains };
+const scorer = createScorer({ model, psl: read("../model/psl.json"), pslPrivate: read("../model/psl_private.json"), knownSites: read("../model/known_sites.json") });
+const helpers = { registeredDomain: scorer.registeredDomain, siteKey: scorer.siteKey, brandDomains: model.brand_domains };
 
 const page = (overrides) => ({ url: "https://example.org/", title: "", hasPasswordField: false, forms: [], iframes: [], metaRefresh: "", text: "", ...overrides });
 const ids = (snapshot) => analyzeSnapshot(snapshot, helpers).map((s) => s.id);
@@ -157,4 +157,42 @@ test("sanitizeSnapshot fixes types, bounds sizes and trusts the browser-supplied
 
 test("sanitizeSnapshot tolerates null and non-objects", () => {
   for (const raw of [null, undefined, 7, "x", []]) assert.doesNotThrow(() => sanitizeSnapshot(raw, "https://a.example/"));
+});
+
+// Shared hosting (PS-01): sites that share a suffix like blogspot.com or github.io are different owners.
+const SHARED_HOSTS = [
+  ["blogspot.com", "https://evil-one.blogspot.com/login", "https://other.blogspot.com/collect"],
+  ["github.io", "https://me.github.io/login", "https://attacker.github.io/steal"],
+  ["vercel.app", "https://shop.vercel.app/", "https://phish.vercel.app/post"],
+  ["netlify.app", "https://a.netlify.app/", "https://b.netlify.app/"],
+  ["myshopify.com", "https://store-a.myshopify.com/", "https://store-b.myshopify.com/"],
+];
+
+for (const [suffix, pageUrl, otherUrl] of SHARED_HOSTS) {
+  test(`shared hosting (${suffix}): a password form posting to a different site is flagged`, () => {
+    const snapshot = page({ url: pageUrl, hasPasswordField: true, forms: [{ action: otherUrl, hasPassword: true }] });
+    assert.ok(ids(snapshot).includes("crossDomainPasswordForm"));
+  });
+
+  test(`shared hosting (${suffix}): the same site's own form is fine`, () => {
+    const snapshot = page({ url: pageUrl, hasPasswordField: true, forms: [{ action: pageUrl, hasPassword: true }] });
+    assert.deepEqual(ids(snapshot), []);
+  });
+
+  test(`shared hosting (${suffix}): one site never counts as another for the allowlist`, () => {
+    assert.notEqual(scorer.siteKey(pageUrl), scorer.siteKey(otherUrl));
+  });
+}
+
+test("shared hosting: a redirect or hidden frame to another site on the same host is flagged", () => {
+  const hidden = page({ url: "https://a.github.io/", iframes: [{ src: "https://b.github.io/x", hidden: true }] });
+  assert.ok(ids(hidden).includes("hiddenCrossDomainIframe"));
+  const refresh = page({ url: "https://a.github.io/", metaRefresh: "0; url=https://b.github.io/" });
+  assert.ok(ids(refresh).includes("metaRefreshOffsite"));
+});
+
+test("ordinary sites still group by registered domain", () => {
+  assert.equal(scorer.siteKey("https://www.example.org/a"), "example.org");
+  assert.equal(scorer.siteKey("https://auth.example.co.uk/a"), "example.co.uk");
+  assert.equal(scorer.siteKey("http://192.168.1.1/login"), "192.168.1.1");
 });

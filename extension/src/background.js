@@ -9,8 +9,8 @@ const MAX_URL_LENGTH = 2048;
 // Everything the model needs ships inside the extension: no network is used.
 async function loadScorer() {
   const load = (path) => fetch(api.runtime.getURL(path)).then((r) => r.json());
-  const [model, psl, knownSites] = await Promise.all([load("model/model.json"), load("model/psl.json"), load("model/known_sites.json")]);
-  return { scorer: createScorer({ model, psl, knownSites }), brandDomains: model.brand_domains };
+  const [model, psl, pslPrivate, knownSites] = await Promise.all([load("model/model.json"), load("model/psl.json"), load("model/psl_private.json"), load("model/known_sites.json")]);
+  return { scorer: createScorer({ model, psl, pslPrivate, knownSites }), brandDomains: model.brand_domains };
 }
 const ready = loadScorer();
 
@@ -34,11 +34,12 @@ function isWebUrl(url) {
 async function evaluate(url, snapshot) {
   const { scorer, brandDomains } = await ready;
   const settings = await getSettings();
-  const domain = scorer.registeredDomain(url);
+  // Per site, not per registered domain: allowing one blog on blogspot.com must not allow every blogspot.com blog.
+  const domain = scorer.siteKey(url);
   if (settings.allowlist.includes(domain)) {
     return { score: 0, level: "allowlisted", urlScore: 0, pageScore: 0, known: false, reasons: ["You added this site to your allowlist"], domain, url };
   }
-  const signals = snapshot && settings.pageAnalysis ? analyzeSnapshot(snapshot, { registeredDomain: scorer.registeredDomain, brandDomains }) : [];
+  const signals = snapshot && settings.pageAnalysis ? analyzeSnapshot(snapshot, { registeredDomain: scorer.registeredDomain, siteKey: scorer.siteKey, brandDomains }) : [];
   return { ...combine(scorer.scoreUrl(url), signals), domain, url };
 }
 
