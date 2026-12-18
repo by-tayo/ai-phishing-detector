@@ -1,7 +1,7 @@
 # API runtime dependencies (installed by the Docker image and CI), plus the test tools.
 fastapi==0.168.3
 uvicorn==0.57.0
-pydantic==2.10.6
+pydantic==2.14.4
 requests==2.34.2
 numpy==2.2.1
 scikit-learn==1.9.1
