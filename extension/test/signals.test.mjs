@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import { analyzeSnapshot } from "../src/pagesignals.js";
+import { combine, levelFor } from "../src/scoring.js";
+import { createScorer } from "../src/scorer.js";
+
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const model = read("../model/model.json");
+const scorer = createScorer({ model, psl: read("../model/psl.json"), knownSites: read("../model/known_sites.json") });
+const helpers = { registeredDomain: scorer.registeredDomain, brandDomains: model.brand_domains };
+
+const page = (overrides) => ({ url: "https://example.org/", title: "", hasPasswordField: false, forms: [], iframes: [], metaRefresh: "", text: "", ...overrides });
+const ids = (snapshot) => analyzeSnapshot(snapshot, helpers).map((s) => s.id);
+
+test("an ordinary page raises nothing", () => {
+  assert.deepEqual(ids(page({ title: "My blog", text: "hello world" })), []);
+});
+
+test("a normal same-site login form raises nothing", () => {
+  const snapshot = page({ url: "https://example.org/login", hasPasswordField: true, forms: [{ action: "https://example.org/session", hasPassword: true }] });
+  assert.deepEqual(ids(snapshot), []);
+});
+
+test("a subdomain login form on the same registered domain is fine", () => {
+  const snapshot = page({ url: "https://www.example.org/login", hasPasswordField: true, forms: [{ action: "https://auth.example.org/s", hasPassword: true }] });
+  assert.deepEqual(ids(snapshot), []);
+});
+
+test("password field on http is flagged", () => {
+  assert.ok(ids(page({ url: "http://example.org/login", hasPasswordField: true })).includes("passwordOnHttp"));
+});
+
+test("password form posting to another site is flagged", () => {
+  const snapshot = page({ hasPasswordField: true, forms: [{ action: "https://collector.evil.example/p", hasPassword: true }] });
+  assert.ok(ids(snapshot).includes("crossDomainPasswordForm"));
+});
+
+test("a cross-site search form without a password is not flagged", () => {
+  const snapshot = page({ forms: [{ action: "https://www.google.com/search", hasPassword: false }] });
+  assert.deepEqual(ids(snapshot), []);
+});
+
+test("password form to a raw IP and over http from https are flagged", () => {
+  const toIp = ids(page({ hasPasswordField: true, forms: [{ action: "http://203.0.113.7/p", hasPassword: true }] }));
+  assert.ok(toIp.includes("passwordFormToIp"));
+  assert.ok(toIp.includes("passwordFormOverHttp"));
+});
+
+test("brand in the title of a login page on an unrelated domain is flagged, on the real domain it is not", () => {
+  const fake = page({ url: "https://secure-login.example.org/", title: "PayPal - Log in", hasPasswordField: true });
+  const real = page({ url: "https://www.paypal.com/signin", title: "PayPal - Log in", hasPasswordField: true });
+  assert.ok(ids(fake).includes("brandTitleMismatch"));
+  assert.ok(!ids(real).includes("brandTitleMismatch"));
+});
+
+test("a brand in the title alone (news article, no password field) is not flagged", () => {
+  assert.deepEqual(ids(page({ title: "PayPal announces new fees" })), []);
+});
+
+test("meta refresh to another site is flagged, relative refresh is not", () => {
+  assert.ok(ids(page({ metaRefresh: "0; url=https://evil.example/landing" })).includes("metaRefreshOffsite"));
+  assert.deepEqual(ids(page({ metaRefresh: "5; url=/next" })), []);
+});
+
+test("scare wording and hidden cross-site iframes are flagged", () => {
+  assert.ok(ids(page({ text: "WARNING: Your computer is infected!" })).includes("scareText"));
+  assert.ok(ids(page({ iframes: [{ src: "https://ads.evil.example/x", hidden: true }] })).includes("hiddenCrossDomainIframe"));
+  assert.deepEqual(ids(page({ iframes: [{ src: "https://ads.evil.example/x", hidden: false }] })), []);
+});
+
+test("malformed snapshot fields never throw", () => {
+  assert.doesNotThrow(() => analyzeSnapshot({ url: "not a url" }, helpers));
+  assert.doesNotThrow(() => analyzeSnapshot(page({ forms: [{ action: "http://[::1", hasPassword: true }], metaRefresh: "url=http://[" }), helpers));
+});
+
+test("levels follow the thresholds", () => {
+  assert.equal(levelFor(0), "safe");
+  assert.equal(levelFor(34), "safe");
+  assert.equal(levelFor(35), "suspicious");
+  assert.equal(levelFor(69), "suspicious");
+  assert.equal(levelFor(70), "dangerous");
+});
+
+test("combine: no evidence on a known site is a zero", () => {
+  const result = combine({ probability: 0, known: true, reasons: ["Well-known site"] }, []);
+  assert.equal(result.score, 0);
+  assert.equal(result.level, "safe");
+});
+
+test("combine: signals only ever raise the score, and add up", () => {
+  const url = { probability: 0.4, known: false, reasons: [] };
+  const none = combine(url, []).score;
+  const one = combine(url, [{ points: 30, reason: "a" }]).score;
+  const two = combine(url, [{ points: 30, reason: "a" }, { points: 30, reason: "b" }]).score;
+  assert.ok(none < one && one < two);
+});
+
+test("combine: page signals count for less on known sites", () => {
+  const signals = [{ points: 30, reason: "odd form" }];
+  const known = combine({ probability: 0, known: true, reasons: [] }, signals).score;
+  const unknown = combine({ probability: 0, known: false, reasons: [] }, signals).score;
+  assert.ok(known < unknown);
+  assert.equal(known < 35, true);
+});
+
+test("combine: score is capped at 100 and reasons list page signals strongest first", () => {
+  const result = combine({ probability: 0.99, known: false, reasons: ["url reason"] }, [
+    { points: 10, reason: "weak" },
+    { points: 90, reason: "strong" },
+    { points: 90, reason: "strong2" },
+  ]);
+  assert.equal(result.score, 100);
+  assert.deepEqual(result.reasons.slice(0, 2), ["url reason", "strong"]);
+});
+
+test("end to end: a fake PayPal login page scores dangerous, the real one safe", () => {
+  const fakeUrl = "https://www.paypa1-secure-login.com/signin";
+  const fake = combine(scorer.scoreUrl(fakeUrl), analyzeSnapshot(page({
+    url: fakeUrl, title: "PayPal - Log in", hasPasswordField: true,
+    forms: [{ action: "https://collector.evil.example/p", hasPassword: true }],
+  }), helpers));
+  assert.equal(fake.level, "dangerous");
+
+  const realUrl = "https://www.paypal.com/signin";
+  const real = combine(scorer.scoreUrl(realUrl), analyzeSnapshot(page({
+    url: realUrl, title: "PayPal - Log in", hasPasswordField: true,
+    forms: [{ action: "https://www.paypal.com/signin", hasPassword: true }],
+  }), helpers));
+  assert.equal(real.level, "safe");
+});
+
+import { sanitizeSnapshot } from "../src/pagesignals.js";
+
+test("sanitizeSnapshot fixes types, bounds sizes and trusts the browser-supplied URL", () => {
+  const hostile = {
+    url: "https://spoofed.example/",
+    title: "t".repeat(10_000),
+    hasPasswordField: "yes",
+    forms: Array.from({ length: 500 }, () => ({ action: 5, hasPassword: 1 })),
+    iframes: "not a list",
+    metaRefresh: { evil: true },
+    text: "x".repeat(1_000_000),
+  };
+  const clean = sanitizeSnapshot(hostile, "https://real.example/page");
+
+  assert.equal(clean.url, "https://real.example/page");
+  assert.equal(clean.title.length, 200);
+  assert.equal(clean.hasPasswordField, false);
+  assert.equal(clean.forms.length, 20);
+  assert.deepEqual(clean.forms[0], { action: "", hasPassword: false });
+  assert.deepEqual(clean.iframes, []);
+  assert.equal(clean.metaRefresh, "");
+  assert.equal(clean.text.length, 5000);
+});
+
+test("sanitizeSnapshot tolerates null and non-objects", () => {
+  for (const raw of [null, undefined, 7, "x", []]) assert.doesNotThrow(() => sanitizeSnapshot(raw, "https://a.example/"));
+});
