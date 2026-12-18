@@ -101,7 +101,7 @@ The extension never contacts the backend. It scores everything on-device, and it
 
 | | Threat | Control | Gap |
 |---|---|---|---|
-| T | Trusted-sites list too broad | Stored as registered domains | **PS-01** |
+| T | Trusted-sites list too broad | Stored per site: a site on shared hosting such as `name.github.io` is its own entry (PS-01, fixed) | |
 | I | Browsing history stored | Only the latest result per tab, in `storage.session` (memory), removed when the tab closes | |
 | E | Over-broad permissions | Only `storage` and `activeTab`; no `host_permissions` | |
 
@@ -113,7 +113,7 @@ The extension never contacts the backend. It scores everything on-device, and it
 | T | Oversized or malformed input | Pydantic limits (2,048 and 50,000 characters) | |
 | T | Forged authentication headers inside a pasted email | Only the topmost `Authentication-Results` is read; a "pass" never lowers the score | |
 | I | Server-side request forgery | `/check-live` only fetches a fixed OpenPhish URL; the user's URL is compared, never fetched | |
-| D | Expensive input | 60 requests per minute per IP; 10-second feed timeout with a 10-minute cache | **PS-06** |
+| D | Expensive input | 60 requests per minute per IP; 10-second feed timeout with a 10-minute cache; linear-time email parsing and at most 200 links scored per email (PS-06, fixed) | |
 | E | Container escape and privilege | Image runs as a non-root `appuser`; CORS limited to listed origins and to GET and POST | |
 
 ### 4.5 Build, dependencies and CI
@@ -136,11 +136,11 @@ The extension never contacts the backend. It scores everything on-device, and it
 
 | # | Attacker goal | Technique | Outcome today |
 |---|---|---|---|
-| A1 | Get a phishing login page rated safe | Host it on a shared host such as `blogspot.com`, and post credentials to a second blog on the same host | **Not flagged** (PS-01) |
+| A1 | Get a phishing login page rated safe | Host it on a shared host such as `blogspot.com`, and post credentials to a second blog on the same host | Was not flagged; now flagged as a cross-site password form (PS-01, fixed) |
 | A2 | Hide the real login form | Spend the extension's page re-checks with decoy form changes, then add the real form | Likely **not re-checked** (PS-02) |
 | A3 | Look verified | Draw a green "Risk 2/100" tooltip next to a malicious link | Possible; advisory tool only (PS-05) |
 | A4 | Slow the extension | Fire synthetic mouse events across thousands of links | Extension scores each one (PS-03) |
-| A5 | Take down the API | Send crafted 50 KB emails within the rate limit | Each request costs about 2 seconds of CPU (PS-06) |
+| A5 | Take down the API | Send crafted 50 KB emails within the rate limit | Was about 2 seconds of CPU per request; now milliseconds (PS-06, fixed) |
 | A6 | Read the user's data from the extension | Page script tries to call the extension or read its UI | Blocked by the isolated world and closed shadow root |
 | A7 | Run code through the extension's UI | Put markup in a page title or brand name | Blocked: only `textContent` is used |
 | A8 | Spoof email authentication | Add a fake `Authentication-Results: dmarc=pass` lower in a pasted email | Ignored: only the topmost header is read |
@@ -149,15 +149,17 @@ The extension never contacts the backend. It scores everything on-device, and it
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. All findings are **open** as of the review date.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-18: PS-01 and PS-06 are **fixed** (each with regression tests); all other findings are **open**.
 
-### PS-01: Shared hosting counts as one site (Medium)
+### PS-01: Shared hosting counts as one site (Medium, fixed)
 
 The extension uses only the ICANN part of the public suffix list, so `evil-one.blogspot.com` and `other.blogspot.com` both become `blogspot.com`, and `me.github.io` becomes `github.io`.
 
 * **Effect:** "Trust this site" on one `github.io` page switches checking off for every GitHub Pages site. A password form on one `blogspot.com` page that posts to a different `blogspot.com` page raises no cross-site warning.
 * **Verified by:** running the real `scorer.js` and `pagesignals.js` on those inputs. The cross-site form case returned no signals.
 * **Fix:** use the private section of the public suffix list for the registered-domain step used by the allowlist and form checks. Add tests for `blogspot.com`, `github.io` and `vercel.app`.
+* **Status: fixed in PR #27.** A new `siteKey()` uses the full list (`model/psl_private.json`) for the allowlist and the cross-site password form, redirect and hidden-frame checks. The model's own features keep the ICANN-only split they were trained on, so the parity tests are unchanged. Tests cover `blogspot.com`, `github.io`, `vercel.app`, `netlify.app` and `myshopify.com` (they fail without the fix), plus a Python-generated fixture of about 800 URLs that the JavaScript split must match.
+* **Remaining note:** allowlist entries saved by older versions for a whole shared host no longer match any page, so they fail toward showing a warning.
 
 ### PS-02: Page re-check limit can be used up (Medium)
 
@@ -188,13 +190,14 @@ A page can draw its own tooltip that looks like PhishSeeker's. A closed shadow r
 
 * **Decision:** accepted. The extension is advisory, and the README states it warns but does not block. Mention in user-facing docs that the toolbar badge and popup are the trusted places to look.
 
-### PS-06: Slow email link regex (Medium)
+### PS-06: Slow email link regex (Medium, fixed)
 
 `ANCHOR_PATTERN` in `email_heuristics.py` takes quadratic time on crafted input.
 
 * **Effect:** a 50 KB email made of repeated `<a ` takes about 1.9 seconds to parse, and repeated `<a href="x">` about 0.75 seconds. At the limit of 60 requests a minute, one client can keep a worker busy.
 * **Verified by:** timing the real pattern on those strings.
 * **Fix:** parse anchors with Python's `html.parser` instead of a regex, or cap the body length scanned for links, and lower the email size limit.
+* **Status: fixed in PR #26.** The anchor regex and the tag-stripping regex were replaced with linear-time code that returns the same results as the old patterns on 8,000 random HTML strings. At most 200 links are scored per email, and an email with more gets a warning reason, because scoring about 2,800 links alone took 3.8 seconds. Twelve crafted 50 KB inputs now take 5 ms at worst, and the modern-email evaluation output is unchanged.
 
 ### PS-07: Terraform defaults are unsafe (High if applied)
 
@@ -239,23 +242,23 @@ The model caught 86.7% of the live OpenPhish sample, so about one in eight curre
 
 | Area | Automated tests |
 |---|---|
-| URL scoring parity between the Python model and the JavaScript port | `extension/test/parity.test.mjs` (about 2,000 URLs) |
-| Page signals | `extension/test/signals.test.mjs` |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (66 tests) |
+| URL scoring and site-key parity between the Python model and the JavaScript port | `extension/test/parity.test.mjs` (about 2,000 URLs plus about 800 site keys) |
+| Page signals, including shared-hosting cases | `extension/test/signals.test.mjs` |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (77 tests) |
 
-**Not tested:** `content.js` and `background.js` in a real browser, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. Findings PS-01 to PS-04 should each get a regression test when fixed.
+**Not tested:** `content.js` and `background.js` in a real browser, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
 
 ## 9. Not assessed
 
 * A browser-level test of the extension on real pages.
-* Regex behavior in the rest of the email code beyond the pattern in PS-06.
+* Regex behavior in the rest of the email code beyond the patterns fixed in PS-06.
 * The Dash dashboard's own request handling.
 * The correctness of the bundled public suffix list and known-sites list against current upstream versions.
 * Any deployed environment, since I found none.
 
 ## 10. Suggested order of fixes
 
-1. PS-01 and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
-2. PS-06: a small change that removes a cheap denial of service.
+1. ~~PS-01~~ (fixed) and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
+2. ~~PS-06~~ (fixed).
 3. PS-03 and PS-04: small hardening changes.
 4. PS-07 and PS-08: needed before any real deployment.
