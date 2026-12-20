@@ -13,7 +13,6 @@ from schemas import PhishingRequest, PhishingResponse, EmailRequest, EmailRespon
 import explain
 from model import predict_phishing
 from ml.phishtank_api import check_url_live
-from ml.predict_transformer import predict_phishing as predict_phishing_transformer
 from ml.predict_email import predict_email
 
 app = FastAPI(
@@ -75,20 +74,6 @@ def predict(request: PhishingRequest):
         is_phishing=result["is_phishing"],
         confidence=result["confidence"],
         reasons=result["reasons"],
-    )
-
-
-@app.post("/predict/transformer", response_model=PhishingResponse)
-def predict_transformer(request: PhishingRequest):
-    try:
-        result = predict_phishing_transformer(request.text)
-    except (ImportError, OSError):
-        # torch/transformers aren't in the API image and the weights aren't committed.
-        raise HTTPException(status_code=503, detail="Transformer model is not available on this server")
-    return PhishingResponse(
-        input=result["input"],
-        is_phishing=result["is_phishing"],
-        confidence=result["confidence"],
     )
 
 

@@ -13,14 +13,14 @@ This page says what the project covers, what it does not, and where each part st
 | PhishSeeker (Chrome and Firefox) | Scores links and pages on the device with no network requests, and checks a pasted email on the device ("Check an email") | 68 automated tests. Tried by hand once in Chrome (badge, popup, page checks); the email page was run end to end in Chrome. Hover badge and Firefox not yet checked |
 | Dashboard | URL and email scanning in a browser (Plotly Dash), with an optional "Explain in plain words" button | Calls the API's URL, email and explanation endpoints; the explanation helper has automated tests, the Dash page itself does not |
 | Optional explanations (`/explain/email`) | An AI model writes a plain-language explanation; the model is treated as untrusted and the verdict stays rule-based | Off by default. Tried against a real model in a small hand test |
-| Security work | Threat model, fixes, evasion testing for URLs and emails, CI, Docker and tests | 13 findings (PS-01, PS-06 and PS-13 fixed); evasion results in `docs/EVASION_RESULTS.md` and `docs/EMAIL_EVASION_RESULTS.md` |
+| Security work | Threat model, fixes, evasion testing for URLs and emails, CI, Docker and tests | 13 findings (PS-01, PS-06 and PS-13 fixed; PS-07 resolved by removing the Terraform); evasion results in `docs/EVASION_RESULTS.md` and `docs/EMAIL_EVASION_RESULTS.md` |
 
 ## Out of scope for now
 
 * **Blocking.** PhishSeeker warns; it never blocks a page.
 * **Reading an inbox.** Emails are checked only when pasted into the dashboard, the extension's email page or sent to the API. The extension never reads a webmail page.
-* **Hosting and accounts.** The AWS setup is written as Terraform, and nothing in this repository shows it deployed; the scan-history database is planned. There are no user accounts.
-* **Retraining.** The models are not retrained until after 2026-12-31. DistilBERT has not been retrained on the new URL dataset.
+* **Hosting and accounts.** Nothing here is deployed. The unused Terraform configuration was removed, and a scan-history database is only an idea. There are no user accounts.
+* **Retraining.** The models are not retrained until after 2026-12-31. The first-version DistilBERT model was removed (see the README).
 * **Calibrated probabilities.** The extension's score is a risk score, not a percentage chance.
 * **Sending data to third parties by default.** The extension makes no network requests. The explanation endpoint is off unless an operator turns it on, and then sends the first 4,000 characters of the email to the model provider.
 
@@ -28,7 +28,7 @@ This page says what the project covers, what it does not, and where each part st
 
 * The email text model is close to a coin flip on modern email, so links and headers carry the verdict. In the API, emails with no links are mostly missed (see PS-12); the extension's on-device check can still flag some of them from the sender and wording.
 * Phishing hosted on free shared hosting or behind a trusted site's redirect is caught less often (PS-11 and PS-12).
-* Eight threat-model findings are still open: PS-02, PS-03, PS-04, PS-07, PS-08 and PS-09 need fixes, and PS-11 and PS-12 are measured evasion weaknesses that are not fixed. PS-05 is accepted and PS-10 is informational.
+* Seven threat-model findings are still open: PS-02, PS-03, PS-04, PS-08 and PS-09 need fixes, and PS-11 and PS-12 are measured evasion weaknesses that are not fixed. PS-05 is accepted and PS-10 is informational.
 
 ## Ground rules
 

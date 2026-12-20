@@ -15,7 +15,6 @@ Security review of the AI Phishing Detector: the PhishSeeker browser extension, 
 | Settings and the trusted-sites list | Trusting a site switches checking off for it |
 | Model and data files | A tampered model changes every verdict |
 | Backend availability and the host it runs on | Public API that parses attacker-supplied text |
-| Cloud account (Terraform) | Misconfigured infrastructure exposes data |
 
 ## 2. Architecture and trust boundaries
 
@@ -71,7 +70,6 @@ The extension never contacts the backend. It scores everything on-device, and it
 | OpenPhish feed | Third party | `phishtank_api.py` |
 | Pickled `.pkl` model files | Whoever can write to the repo or image | `joblib.load` |
 | `requirements.txt`, Dockerfile, GitHub Actions | Maintainers and upstream registries | pip, Docker, GitHub |
-| `main.tf` | Maintainer | Terraform |
 
 ## 4. STRIDE by component
 
@@ -144,13 +142,9 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 | T | Tampered model file | None | PS-08 |
 | E | Over-privileged workflow | Workflow `permissions: contents: read` | PS-08 |
 
-### 4.6 Cloud infrastructure (Terraform)
+### 4.6 Cloud infrastructure
 
-| | Threat | Control | Gap |
-|---|---|---|---|
-| I | Database reachable from the internet | None | **PS-07** |
-| I | Data not encrypted at rest | None set | **PS-07** |
-| T | Image tag overwritten | None | PS-07 |
+None. The unused Terraform configuration was removed (see PS-07), and nothing in this repository is deployed. A future deployment needs its own review.
 
 ## 5. Abuse cases
 
@@ -170,7 +164,7 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-06 and PS-13 are **fixed** (each with regression tests); all other findings are **open**.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-06 and PS-13 are **fixed** (each with regression tests) and PS-07 is **resolved by removal**; PS-05 is accepted, PS-10 is informational and all other findings are **open**.
 
 ### PS-01: Shared hosting counts as one site (Medium, fixed)
 
@@ -220,13 +214,13 @@ A page can draw its own tooltip that looks like PhishSeeker's. A closed shadow r
 * **Fix:** parse anchors with Python's `html.parser` instead of a regex, or cap the body length scanned for links, and lower the email size limit.
 * **Status: fixed in PR #26.** The anchor regex and the tag-stripping regex were replaced with linear-time code that returns the same results as the old patterns on 8,000 random HTML strings. At most 200 links are scored per email, and an email with more gets a warning reason, because scoring about 2,800 links alone took 3.8 seconds. Twelve crafted 50 KB inputs now take 5 ms at worst, and the modern-email evaluation output is unchanged.
 
-### PS-07: Terraform defaults are unsafe (High if applied)
+### PS-07: Terraform defaults were unsafe (High if applied, resolved by removal)
 
 `infra/main.tf` sets `publicly_accessible = true` on the RDS database, does not set `storage_encrypted`, sets `skip_final_snapshot = true`, hard-codes the `admin` username, and uses mutable ECR image tags. It defines no explicit security group rules.
 
-* **Status:** I found nothing showing this was ever applied, so the exposure is potential. The README roadmap already lists locking it down.
+* **Status: resolved by removal.** I found nothing showing this was ever applied, so the exposure was only potential. Nothing used the configuration, so it was deleted from the repository (it remains in the git history).
 * **Verified by:** reading the file.
-* **Fix:** make the database private, encrypt it, keep a final snapshot, use immutable tags with scan on push, and run `tfsec` or `checkov` in CI.
+* **If infrastructure is added again:** make the database private, encrypt it, keep a final snapshot, use immutable tags with scan on push, and run `tfsec` or `checkov` in CI.
 
 ### PS-08: Supply chain controls are partial (Medium)
 
@@ -300,7 +294,7 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
 | Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
 | On-device email check: header, encoding and multipart parsing, wording evasions, forged-pass headers, crafted input for slowness | `extension/test/emailcheck.test.mjs` |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 208 tests in total) |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 207 tests in total) |
 
 **Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
 
@@ -317,4 +311,4 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 1. ~~PS-01~~ (fixed) and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
 2. ~~PS-06~~ (fixed) and ~~PS-13~~ (fixed).
 3. PS-03 and PS-04: small hardening changes.
-4. PS-07 and PS-08: needed before any real deployment.
+4. ~~PS-07~~ (resolved by removal) and PS-08: PS-08 is needed before any real deployment.

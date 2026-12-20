@@ -13,7 +13,6 @@ The pipeline:
 * Explains every verdict with **plain-English reasons**.
 * Exposes predictions via a **FastAPI REST API** and an interactive **Plotly Dash dashboard** with URL and Email scanner tabs.
 * Ships **PhishSeeker**, a Firefox/Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
-* Includes **Terraform** configuration for AWS resources.
 
 What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](docs/SCOPE.md).
 
@@ -28,13 +27,12 @@ What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](d
 5. [API Endpoints](#-api-endpoints)
 6. [Frontend](#️-frontend)
 7. [Browser Extension (PhishSeeker)](#-browser-extension-phishseeker)
-8. [AWS Infrastructure](#️-aws-infrastructure)
-9. [How to Run](#️-how-to-run)
-10. [Tools and Libraries](#-tools-and-libraries)
-11. [Example Predictions](#-example-predictions)
-12. [Known Limitations](#-known-limitations)
-13. [Possible Extensions](#-possible-extensions)
-14. [License](#-license)
+8. [How to Run](#️-how-to-run)
+9. [Tools and Libraries](#-tools-and-libraries)
+10. [Example Predictions](#-example-predictions)
+11. [Known Limitations](#-known-limitations)
+12. [Possible Extensions](#-possible-extensions)
+13. [License](#-license)
 
 ---
 
@@ -46,7 +44,6 @@ What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](d
 * Build a real-time phishing **email** classifier combining an ML text model, header/content heuristics, and link analysis.
 * Expose predictions through a documented REST API built with FastAPI.
 * Build an interactive frontend dashboard using Plotly Dash.
-* Provision cloud infrastructure on AWS using Terraform IaC.
 * Integrate a live threat feed (OpenPhish) for real-time phishing verification.
 * Bring the detector into the browser as an extension that scores links and pages privately, on the device.
 
@@ -58,12 +55,6 @@ What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](d
 ai-phishing-detector/
 ├── phishing-detector/
 │   ├── backend/
-│   │   ├── infra/                       # Terraform AWS configuration
-│   │   │   ├── .terraform.lock.hcl      # Terraform dependency lock
-│   │   │   ├── main.tf                  # Core AWS resource definitions
-│   │   │   ├── outputs.tf               # Resource URLs and identifiers
-│   │   │   ├── provider.tf              # AWS provider configuration
-│   │   │   └── variables.tf             # Input variables
 │   │   ├── main.py                      # FastAPI application (CORS, rate limiting, routes)
 │   │   ├── model.py                     # Loads the URL model for the API
 │   │   ├── rate_limit.py                # Sliding-window rate limiter + trusted-proxy client IP
@@ -77,12 +68,10 @@ ai-phishing-detector/
 │   │   │   ├── top_domains.txt          # Tranco top 10,000 domains (generated)
 │   │   │   ├── top_hosts.txt            # Tranco top 100,000 hosts (generated)
 │   │   │   └── modern_email_eval.jsonl  # 56 hand-written modern emails for testing the email model
-│   │   ├── models/
-│   │   │   └── phishing-bert/           # DistilBERT configuration files (first version)
 │   │   ├── my_dash_app_frontend/        # Plotly Dash frontend (URL + Email tabs)
 │   │   │   ├── app.py
 │   │   │   └── assets/style.css
-│   │   ├── requirements.txt             # Training, dashboard and DistilBERT dependencies
+│   │   ├── requirements.txt             # Training and dashboard dependencies
 │   │   ├── export_js_model.py           # Exports the URL model + test fixture for the extension
 │   │   ├── evaluate_modern_email.py     # Tests the email model on modern legitimate and phishing email
 │   │   ├── evaluate_live_feed.py        # Measures how much of today's OpenPhish feed the URL model catches
@@ -100,13 +89,8 @@ ai-phishing-detector/
 │   │   ├── email_phishing_model.pkl     # Email text Random Forest model
 │   │   ├── email_phishing_model_xgb.pkl # Email text XGBoost model
 │   │   ├── email_vectorizer.pkl         # Email TF-IDF vectorizer
-│   │   ├── phishtank_api.py             # OpenPhish live feed lookup
-│   │   ├── fine_tune.py                 # DistilBERT fine-tuning (first version)
-│   │   ├── tokenize_data.py             # Hugging Face tokenization
-│   │   ├── evaluate_transformer.py      # DistilBERT evaluation
-│   │   └── predict_transformer.py       # DistilBERT inference
+│   │   └── phishtank_api.py             # OpenPhish live feed lookup
 │   ├── confusion_matrix.png             # URL model on unseen websites
-│   ├── confusion_matrix_bert.png        # DistilBERT evaluation plot (first version)
 │   └── confusion_matrix_email_text.png  # Email text model evaluation plot
 ├── extension/                           # PhishSeeker browser extension (see extension/README.md)
 │   ├── src/                             # URL model port, page checks, scoring, background/content scripts
@@ -236,9 +220,9 @@ On this set the text model is close to a coin flip (AUC 0.59), while link scores
 
 Adding two modern synthetic email datasets to the training data did **not** fix this. The model reached 99.6% on a held-out slice of those datasets, because they are template-generated, but its accuracy on the hand-written emails stayed near 57%. Real modern legitimate mail legitimately says "account", "verify" and "sign in", so wording alone can't separate it from phishing. The difference is in the sender, the links and the authentication results, which is why SPF/DKIM/DMARC and link scoring matter more than the text model.
 
-### DistilBERT Transformer (first version)
+### A removed DistilBERT model (first version)
 
-DistilBERT was fine-tuned (Google Colab, T4 GPU) on the first version's URL dataset, which had the formatting shortcut described above. Its 99.98% validation accuracy reflects that shortcut, not real-world performance, so it's hidden from the dashboard until it's retrained on `final_dataset.csv`. The `/predict/transformer` endpoint still exists, and its weights are `.gitignore`d.
+The first version also fine-tuned DistilBERT (Google Colab, T4 GPU) on that URL dataset. Its 99.98% validation accuracy reflected the formatting shortcut described above, not real-world performance, and it was never retrained on the corrected data. The model code, its `/predict/transformer` endpoint and its configuration were removed to keep the project focused. The lesson stayed: a near-perfect score on one dataset can mean the data has a shortcut, so the URL model is now tested on websites it never saw in training.
 
 ### Saved Model Artifacts
 
@@ -250,7 +234,6 @@ DistilBERT was fine-tuned (Google Colab, T4 GPU) on the first version's URL data
 | `ml/email_phishing_model.pkl` | Email text Random Forest model (~41 MB) |
 | `ml/email_phishing_model_xgb.pkl` | Email text XGBoost model (368 KB) |
 | `ml/email_vectorizer.pkl` | Email TF-IDF vectorizer (373 KB) |
-| `ml/models/phishing-bert/` | DistilBERT configuration (weights not committed) |
 
 ---
 
@@ -323,10 +306,6 @@ Combined email phishing prediction: merges the email text classifier (20%), URL 
 
 `authentication` holds the SPF, DKIM and DMARC results read from the email's `Authentication-Results` header (for example `{"spf": "fail", "dkim": "none", "dmarc": "fail"}`), and is empty when the pasted email has none. A failed DMARC adds 0.3 to the heuristic score, a failed SPF 0.2 (soft-fail 0.1) and a failed DKIM 0.2. Only the topmost header is read, because that is the one the receiving server added; a sender can plant extra headers further down. Only failures raise the score: a "pass" never lowers it, so a forged one can't hide anything.
 
-### `POST /predict/transformer`
-
-DistilBERT prediction (first version; see [DistilBERT](#distilbert-transformer-first-version)). Requires the model weights and `torch`/`transformers`; the rest of the API runs without them.
-
 ![FastAPI docs: /predict with reasons](images/FastAPI_Endpoint_Email_Phishing.png)
 
 ---
@@ -393,31 +372,6 @@ cd extension && npm run build && npm test
 
 ---
 
-## ☁️ AWS Infrastructure
-
-AWS resources are defined with Terraform (Infrastructure as Code):
-
-| AWS Resource | Details |
-|---|---|
-| IAM Role | ECS task role |
-| VPC | Isolated network |
-| S3 Bucket | ML model artifact and log storage |
-| ECR Repository | Container image registry for the API |
-| ECS Cluster | Cluster for running the API container |
-| RDS MySQL 8.0 | Planned scan history database (db.t3.micro, 20 GB) |
-
-### Terraform Commands
-
-```bash
-cd phishing-detector/backend/infra
-terraform init      # Initialize providers
-terraform plan      # Preview changes
-terraform apply     # Deploy infrastructure
-terraform destroy   # Tear down infrastructure
-```
-
----
-
 ## ⚙️ How to Run
 
 ### Prerequisites
@@ -425,7 +379,6 @@ terraform destroy   # Tear down infrastructure
 * Python 3.12 (the pinned dependencies don't have wheels for newer versions yet)
 * Node.js 22+ (only for the browser extension)
 * Linux, WSL (Ubuntu) or GitHub Codespaces
-* AWS CLI and Terraform (only for the infrastructure)
 
 ### 1. Install dependencies
 
@@ -433,11 +386,9 @@ terraform destroy   # Tear down infrastructure
 # The API and the tests
 pip install -r phishing-detector/backend/requirements.txt
 
-# Everything: training, the Dash dashboard and the DistilBERT endpoint
+# Everything: training and the Dash dashboard
 pip install -r phishing-detector/ml/requirements.txt
 ```
-
-`torch` and `transformers` are only in the last file. Without them `/predict/transformer` returns `503`, and the rest of the API works.
 
 ### 2. Build the datasets and known-site lists
 
@@ -531,17 +482,14 @@ Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and 
 * **tldextract**: finds a URL's real (registered) domain
 * **Tranco**: research ranking of popular websites for the known-site check
 * **Hugging Face Datasets**: downloads the URL and email datasets
-* **Hugging Face Transformers / PyTorch**: DistilBERT fine-tuning and inference
 * **FastAPI / Uvicorn**: REST API
 * **Plotly Dash / Dash Bootstrap Components**: interactive dashboard
 * **Pandas / NumPy**: data processing
 * **Matplotlib / Seaborn**: evaluation plots
 * **Joblib**: model serialization
 * **Requests**: OpenPhish lookups
-* **Terraform / AWS CLI**: infrastructure as code
 * **Docker, GitHub Actions, Dependabot**: container, CI and dependency updates
 * **WebExtensions (Manifest V3), Node.js test runner, web-ext**: the PhishSeeker browser extension and its tests and lint
-* **Google Colab (T4 GPU)**: DistilBERT training
 * **GitHub Codespaces, Cursor IDE, WSL (Ubuntu)**: development environments
 
 ---
@@ -577,21 +525,18 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * **Evasion tricks.** `ml/evasion_eval.py` measures how many caught phishing URLs are still caught after common edits (free shared hosting, redirect wrappers, `www.` and trailing dots, and others); results are in [`docs/EVASION_RESULTS.md`](docs/EVASION_RESULTS.md).
 * **Email evasion.** `ml/email_evasion_eval.py` (results in [`docs/EMAIL_EVASION_RESULTS.md`](docs/EMAIL_EVASION_RESULTS.md)) applies one trick at a time to the 12 hand-written phishing emails the detector catches. With every link removed, none are still caught; wrapping links in a trusted site's redirect keeps 6 of 12, and a mix of everyday wording, a personal greeting, a plain sender name and a redirect keeps 4 of 12. Planted "checks passed" headers, HTML bodies and base64 bodies change nothing. The set is tiny (one email is about 8 percentage points), so read these as pointers, not rates. The extension's on-device email check kept more emails flagged under the same kinds of edits in a rough comparison (see `extension/README.md`), because its sender and wording checks can still flag an email with no links.
 * **Email text model.** It was trained on Enron (about 2001) and Nazario, and on modern email it is close to a coin flip, so it now carries only 20% of the email verdict (see [ML Models & Results](#-ml-models--results)). Scams with no links (gift-card requests, lottery and job-offer fraud) are still often missed: the combined verdict caught 12 of 18 phishing emails in the modern test set. Fixing the text model needs a corpus of real, modern legitimate email, which has no public source.
-* **DistilBERT** hasn't been retrained on the new URL dataset yet.
 * **Development-style hostnames score high.** In a real-browser test, a long hyphenated GitHub Codespaces hostname scored 98 from the URL model alone. Because no page check fired, the popup then said "No warning signs found" next to a "Likely Phishing" score, which is confusing; it should list the URL model's contribution.
 
 ---
 
 ## 🚀 Possible Extensions
 
-* Retrain DistilBERT on `final_dataset.csv` and compare it with the current model on the same website-grouped test.
 * Train on a larger, more recent URL dataset, once there is a source of recent legitimate URLs with realistic paths to pair with the newer phishing feeds. Re-measure with `ml/evaluate_live_feed.py`.
 * Add domain age and TLS certificate signals, and learn the extension's page-check weights from labeled pages instead of setting them by hand.
 * Collect real modern legitimate email (with its headers) to retrain the text model and to tune the email weights on a larger set than the 56 hand-written emails.
 * Add phrase and pattern checks for scams with no links (gift cards, advance fees), tested on a separate set.
 * Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Firefox and Chrome stores.
-* Lock down the Terraform configuration (private RDS, encryption at rest).
-* Integrate the RDS MySQL database to log prediction history and build a scan dashboard.
+* Host the API and log prediction history in a database to build a scan dashboard (a deployment plan would need its own security review first).
 * Pin dependencies with hashes, and verify a checksum for the `.pkl` model files at load time (loading a pickle runs code).
 
 ---
