@@ -18,4 +18,5 @@ def reset_rate_limiter():
     import main
 
     main.limiter._buckets.clear()
+    main.explain_limiter._buckets.clear()
     yield

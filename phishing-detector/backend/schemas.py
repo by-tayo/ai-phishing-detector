@@ -32,3 +32,18 @@ class EmailResponse(BaseModel):
     links: list[LinkResult]
     sender: str | None = None
     subject: str | None = None
+
+
+class Explanation(BaseModel):
+    summary: str
+    points: list[str]
+    source: str  # "llm", or "fallback" when built only from the detector's own checks
+
+
+class ExplainResponse(BaseModel):
+    """The verdict fields come from the deterministic scorer; the model only supplies `explanation`."""
+
+    is_phishing: bool
+    confidence: float
+    reasons: list[str]
+    explanation: Explanation

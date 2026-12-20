@@ -474,6 +474,18 @@ docker run --rm -p 8000:8000 phishing-detector
 
 The image installs only the API's runtime dependencies and runs as an unprivileged user.
 
+### Opt-in explanations (off by default)
+
+`POST /explain/email` returns the same verdict as `/predict/email` plus a short plain-language explanation written by an LLM. It is **off unless you set `EXPLAIN_ENABLED=1`**, and it also needs `GEMINI_API_KEY` and `EXPLAIN_MODEL`. When on, the first 4,000 characters of the email are sent to Google's Gemini API, so leave it off for mail you don't want to share. PhishSeeker never calls it.
+
+Email text is written by the attacker, so the model is treated as untrusted:
+
+* The verdict comes from the detector's own checks. The model cannot change it.
+* The model has no tools and cannot browse or run anything. Its only output is text.
+* The email is passed as data inside a marker with a random token, and the instructions say never to follow anything inside it.
+* The reply must be a small JSON object. Links, HTML, extra fields, a domain that isn't in the email, or a claim that a phishing email is safe are rejected, and the response falls back to the detector's own reasons (`"source": "fallback"`).
+* It has its own, lower rate limit (`EXPLAIN_RATE_LIMIT_MAX_REQUESTS`, default 10 a minute).
+
 ### Tests
 
 ```bash
