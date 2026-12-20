@@ -19,6 +19,11 @@ updates:
       - dependency-name: scikit-learn
       - dependency-name: xgboost
       - dependency-name: pandas
+    # Major upgrades (dash-bootstrap-components 2.x changes the dashboard's components; datasets 5.x changes
+    # how the training data is downloaded). Upgrade them on purpose, with the dashboard and the dataset
+    # scripts checked, then delete these two entries.
+      - dependency-name: dash-bootstrap-components
+      - dependency-name: datasets
   - package-ecosystem: docker
     directory: /
     schedule:
