@@ -73,4 +73,4 @@ The page-signal logic is pure (`src/pagesignals.js` takes a plain snapshot) and 
 * Only runs on http and https pages; no tooltips inside cross-origin iframes.
 * Page checks are simple heuristics and will miss pages that hide their login form until after load or inside shadow DOM or canvas.
 * The model sees URL text only, so a clean-looking URL on an attacker's own domain can pass.
-* Not yet tried in a real browser by the author at the time of writing; load it and check the popup, the hover badge and the toolbar badge before publishing.
+* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). Not yet checked: the hover badge, what "Trust this site" does, and Firefox.

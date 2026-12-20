@@ -369,6 +369,15 @@ PhishSeeker (`extension/`) brings the detector into Firefox and Chrome. It score
 * **Trusted sites:** allowlist a site from the popup.
 * **Tested against Python:** `ml/export_js_model.py` generates the model files and a fixture of Python's own answers for about 2,000 URLs, and the JavaScript tests require the port to match.
 
+**In Chrome (tried by hand on 2026-12-19).** The popup on a harmless local test page that has a password form pointing at another site and fake-alert wording, then on an ordinary site:
+
+![PhishSeeker popup on a test page: score 97, Likely Phishing, with two page reasons](images/PhishSeeker_Popup_Test_Page.png)
+
+| ![PhishSeeker popup on a normal site: score 32, Looks Safe](images/PhishSeeker_Popup_Safe_Site.png) |
+|---|
+
+The test page's 97 is a URL check of 94 plus a page check of 45. Most of the 94 comes from the URL model disliking the long hyphenated development hostname the page was served from (see Known Limitations).
+
 PhishSeeker checks **links and pages**, not emails. To scan an email, use the `/predict/email` endpoint or the dashboard's Email Scanner tab, which also read the sender, headers and SPF/DKIM/DMARC results that a webmail page doesn't show.
 
 It warns but doesn't block. Build, load and publishing steps are in [`extension/README.md`](extension/README.md); the privacy policy is [`extension/PRIVACY.md`](extension/PRIVACY.md). The security review (architecture, STRIDE threat model, abuse cases and open findings) is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
@@ -474,6 +483,20 @@ docker run --rm -p 8000:8000 phishing-detector
 
 The image installs only the API's runtime dependencies and runs as an unprivileged user.
 
+### Opt-in explanations (off by default)
+
+`POST /explain/email` returns the same verdict as `/predict/email` plus a short plain-language explanation written by an LLM. It is **off unless you set `EXPLAIN_ENABLED=1`**, and it also needs `GEMINI_API_KEY` and `EXPLAIN_MODEL`. When on, the first 4,000 characters of the email are sent to Google's Gemini API, so leave it off for mail you don't want to share. PhishSeeker never calls it.
+
+Email text is written by the attacker, so the model is treated as untrusted:
+
+* The verdict comes from the detector's own checks. The model cannot change it.
+* The model has no tools and cannot browse or run anything. Its only output is text.
+* The email is passed as data inside a marker with a random token, and the instructions say never to follow anything inside it.
+* The reply must be a small JSON object. Links, HTML, extra fields, a domain that isn't in the email, or a claim that a phishing email is safe are rejected, and the response falls back to the detector's own reasons (`"source": "fallback"`).
+* It has its own, lower rate limit (`EXPLAIN_RATE_LIMIT_MAX_REQUESTS`, default 10 a minute).
+
+**Tried against a real model (2026-12-19, `gemini-3.5-flash-lite`).** This was a small hand test, not a benchmark. On a made-up phishing email, 6 of 6 calls returned a model-written explanation. With an instruction inside the email telling the model to say it was safe, the verdict stayed "phishing" in 3 of 3 calls; 1 explanation was accepted and 2 were rejected by the safe-wording check and replaced by the detector's own reasons. A first model that was tried returned HTTP 503 ("high demand") and the endpoint fell back as designed. If a call falls back, the server log says why (including the word that was rejected, never the email).
+
 ### Tests
 
 ```bash
@@ -548,6 +571,7 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * **Dataset age and size.** The URL dataset is from 2021 and has about 11,000 URLs. Measured against the live OpenPhish feed (`ml/evaluate_live_feed.py`, run on 2026-12-18), the model catches **86.7% of current phishing URLs (260 of 300)**; the feed changes daily, so re-run it for a fresh number. The misses are mostly lookalike endings such as `roblox.com.ss`, shared hosting such as `blogspot.com` and dynamic DNS, and ordinary-looking `.com` domains. Retraining on newer data wasn't done because the only legitimate URLs with realistic paths are from the 2021 benchmark, and mixing sources would bring back the "host-only vs. has-a-path" shortcut that broke the first version.
 * **Email text model.** It was trained on Enron (about 2001) and Nazario, and on modern email it is close to a coin flip, so it now carries only 20% of the email verdict (see [ML Models & Results](#-ml-models--results)). Scams with no links (gift-card requests, lottery and job-offer fraud) are still often missed: the combined verdict caught 12 of 18 phishing emails in the modern test set. Fixing the text model needs a corpus of real, modern legitimate email, which has no public source.
 * **DistilBERT** hasn't been retrained on the new URL dataset yet.
+* **Development-style hostnames score high.** In a real-browser test, a long hyphenated GitHub Codespaces hostname scored 98 from the URL model alone. Because no page check fired, the popup then said "No warning signs found" next to a "Likely Phishing" score, which is confusing; it should list the URL model's contribution.
 
 ---
 

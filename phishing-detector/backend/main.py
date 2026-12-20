@@ -9,7 +9,8 @@ PARENT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.abspath(PARENT_DIR))
 
 from rate_limit import SlidingWindowLimiter, client_ip
-from schemas import PhishingRequest, PhishingResponse, EmailRequest, EmailResponse
+from schemas import PhishingRequest, PhishingResponse, EmailRequest, EmailResponse, ExplainResponse
+import explain
 from model import predict_phishing
 from ml.phishtank_api import check_url_live
 from ml.predict_transformer import predict_phishing as predict_phishing_transformer
@@ -42,6 +43,8 @@ RATE_LIMIT_SECONDS = 60
 # Number of reverse proxies / load balancers in front of the app (0 = none).
 TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
 limiter = SlidingWindowLimiter(MAX_REQUESTS_PER_WINDOW, RATE_LIMIT_SECONDS)
+# /explain/email costs money and time per call, so it gets its own, lower limit on top of the one above.
+explain_limiter = SlidingWindowLimiter(int(os.environ.get("EXPLAIN_RATE_LIMIT_MAX_REQUESTS", "10")), RATE_LIMIT_SECONDS)
 
 
 @app.middleware("http")
@@ -99,3 +102,37 @@ def check_live(request: PhishingRequest):
 def predict_email_route(request: EmailRequest):
     result = predict_email(request.raw_email)
     return EmailResponse(**result)
+
+
+@app.post("/explain/email", response_model=ExplainResponse)
+def explain_email_route(request: EmailRequest, http_request: Request):
+    """Opt-in (EXPLAIN_ENABLED=1). The verdict is the deterministic one; an LLM only writes the explanation."""
+    if not explain.enabled():
+        raise HTTPException(status_code=404, detail="Explanations are not enabled on this server")
+
+    peer = http_request.client.host if http_request.client else None
+    key = client_ip(http_request.headers, peer, TRUSTED_PROXY_COUNT)
+    if not explain_limiter.allow(key):
+        raise HTTPException(
+            status_code=429,
+            detail="Explanation rate limit exceeded. Please try again later.",
+            headers={"Retry-After": str(explain_limiter.retry_after(key))},
+        )
+
+    try:
+        client = get_explain_client()
+    except explain.ExplainConfigError:
+        raise HTTPException(status_code=503, detail="Explanations are enabled but not configured on this server")
+
+    result = predict_email(request.raw_email)
+    explanation = explain.explain(client, request.raw_email, result["is_phishing"], result["confidence"], result["reasons"])
+    return ExplainResponse(
+        is_phishing=result["is_phishing"],
+        confidence=result["confidence"],
+        reasons=result["reasons"],
+        explanation=explanation,
+    )
+
+
+def get_explain_client():
+    return explain.client_from_env()
