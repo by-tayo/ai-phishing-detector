@@ -224,7 +224,18 @@ The limiter is in memory and per process, so it resets on restart and is not sha
 
 ### PS-10: Detection can be evaded (Info)
 
-The model caught 86.7% of the live OpenPhish sample, so about one in eight current phishing URLs is missed, and the page rules are hand-set. This is a product limit, not a vulnerability, and the README's Known Limitations already covers it.
+The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.7% of a different copy of the feed on 2026-12-19, so roughly one in eight to one in four current phishing URLs is missed, and the figure moves with the feed. The page rules are hand-set. This is a product limit, not a vulnerability, and the README's Known Limitations already covers it. The specific tricks that lower detection are measured in PS-11.
+
+### PS-11: Cheap evasions of the URL model (Low)
+
+`ml/evasion_eval.py` takes live phishing URLs the detector already catches (224 of 300 in the 2026-12-19 run), applies one trick at a time, and counts how many are still caught. Full table: `docs/EVASION_RESULTS.md`.
+
+* **Moving the page to free shared hosting:** only 37.1% still caught. Most of the model's signal is in the host name, so a throwaway `name.github.io` site carries almost none.
+* **Wrapping the link in a well-known site's redirect:** 58.5% still caught.
+* **Adding a trailing dot or `www.` to the host:** 80.8% and 84.5% still caught. These are normalization gaps: the text features strip `www.`, but the host-length and dot-count features do not.
+* **Holding up:** upper-case hosts, `@` tricks, look-alike letters (punycode), padding the path with harmless words and tracking parameters (all 95% or better), and switching to https changed nothing.
+* **Verified by:** running the harness on a copy of the public OpenPhish feed. It measures the URL model and known-site check only, not the page checks, and not false alarms.
+* **Fix:** normalize a trailing dot and `www.` before computing host features (needs the next retrain so the JavaScript port and the model stay in step), and weigh the path and page checks more heavily when a link is on shared hosting or inside a redirect. Re-run the harness after each change.
 
 ## 7. Security requirements the code meets today
 
@@ -244,6 +255,7 @@ The model caught 86.7% of the live OpenPhish sample, so about one in eight curre
 |---|---|
 | URL scoring and site-key parity between the Python model and the JavaScript port | `extension/test/parity.test.mjs` (about 2,000 URLs plus about 800 site keys) |
 | Page signals, including shared-hosting cases | `extension/test/signals.test.mjs` |
+| Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
 | API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (77 tests) |
 
 **Not tested:** `content.js` and `background.js` in a real browser, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
