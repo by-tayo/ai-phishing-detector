@@ -58,6 +58,7 @@ ai-phishing-detector/
 │   │   ├── main.py                      # FastAPI application (CORS, rate limiting, routes)
 │   │   ├── model.py                     # Loads the URL model for the API
 │   │   ├── rate_limit.py                # Sliding-window rate limiter + trusted-proxy client IP
+│   │   ├── explain.py                   # Opt-in /explain/email: an LLM explanation that is checked before it is shown
 │   │   ├── requirements.txt             # API and test dependencies (used by the Docker image and CI)
 │   │   └── schemas.py                   # Request/response schemas
 │   ├── ml/
@@ -70,12 +71,15 @@ ai-phishing-detector/
 │   │   │   └── modern_email_eval.jsonl  # 56 hand-written modern emails for testing the email model
 │   │   ├── my_dash_app_frontend/        # Plotly Dash frontend (URL + Email tabs)
 │   │   │   ├── app.py
+│   │   │   ├── explain_client.py        # Calls /explain/email and maps its answers to plain messages
 │   │   │   └── assets/style.css
 │   │   ├── requirements.txt             # Training and dashboard dependencies
 │   │   ├── export_js_model.py           # Exports the URL model + test fixture for the extension
 │   │   ├── evaluate_modern_email.py     # Tests the email model on modern legitimate and phishing email
 │   │   ├── evaluate_live_feed.py        # Measures how much of today's OpenPhish feed the URL model catches
+│   │   ├── evaluate_corroboration.py    # Measures what requiring a second signal for "dangerous" would change
 │   │   ├── email_evasion_eval.py        # Tests how easily common tricks talk the email verdict out of a catch
+│   │   ├── evasion_eval.py              # Tests how easily common tricks talk the URL model out of a catch
 │   │   ├── preprocess.py                # URL cleanup, features, known-site check
 │   │   ├── train.py                     # URL model training + honest evaluation
 │   │   ├── predict.py                   # URL prediction from the command line
@@ -97,9 +101,11 @@ ai-phishing-detector/
 │   ├── popup/, options/                 # Extension UI
 │   ├── model/                           # Model, suffix list and known sites exported for JavaScript (generated)
 │   ├── test/                            # JS tests, including the Python-vs-JavaScript parity fixture
-│   ├── scripts/                         # Chrome/Firefox build and icon generation
+│   ├── scripts/                         # Chrome/Firefox build, icon generation, and a real-Chrome check (browser_check.py)
 │   └── PRIVACY.md
 ├── tests/                               # pytest suite (API, model regressions, heuristics, rate limiter)
+├── docs/                                # Threat model, scope, and evasion results
+├── SECURITY.md                          # How to report a vulnerability
 ├── .github/                             # CI workflow and Dependabot configuration
 ├── images/                              # Dashboard and API screenshots
 ├── Dockerfile                           # API container (build from the repo root)
@@ -376,7 +382,7 @@ cd extension && npm run build && npm test
 
 ### Prerequisites
 
-* Python 3.12 (the pinned dependencies don't have wheels for newer versions yet)
+* Python 3.12 (what CI and the Docker image use; the pinned dependencies and the Python tests were also run on 3.13)
 * Node.js 22+ (only for the browser extension)
 * Linux, WSL (Ubuntu) or GitHub Codespaces
 
@@ -525,7 +531,7 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * **Evasion tricks.** `ml/evasion_eval.py` measures how many caught phishing URLs are still caught after common edits (free shared hosting, redirect wrappers, `www.` and trailing dots, and others); results are in [`docs/EVASION_RESULTS.md`](docs/EVASION_RESULTS.md).
 * **Email evasion.** `ml/email_evasion_eval.py` (results in [`docs/EMAIL_EVASION_RESULTS.md`](docs/EMAIL_EVASION_RESULTS.md)) applies one trick at a time to the 12 hand-written phishing emails the detector catches. With every link removed, none are still caught; wrapping links in a trusted site's redirect keeps 6 of 12, and a mix of everyday wording, a personal greeting, a plain sender name and a redirect keeps 4 of 12. Planted "checks passed" headers, HTML bodies and base64 bodies change nothing. The set is tiny (one email is about 8 percentage points), so read these as pointers, not rates. The extension's on-device email check kept more emails flagged under the same kinds of edits in a rough comparison (see `extension/README.md`), because its sender and wording checks can still flag an email with no links.
 * **Email text model.** It was trained on Enron (about 2001) and Nazario, and on modern email it is close to a coin flip, so it now carries only 20% of the email verdict (see [ML Models & Results](#-ml-models--results)). Scams with no links (gift-card requests, lottery and job-offer fraud) are still often missed: the combined verdict caught 12 of 18 phishing emails in the modern test set. Fixing the text model needs a corpus of real, modern legitimate email, which has no public source.
-* **Development-style hostnames score high.** In a real-browser test, a long hyphenated GitHub Codespaces hostname scored 98 from the URL model alone. Because no page check fired, the popup then said "No warning signs found" next to a "Likely Phishing" score, which is confusing; it should list the URL model's contribution.
+* **Development-style hostnames and tracking links score high.** In a real-browser test, a long hyphenated GitHub Codespaces hostname scored 98 from the URL model alone. A newsletter's unsubscribe link showed the same problem: the bare address scores about 21, but adding a long tracking query (an email address, a token, random characters) raised made-up examples to between 63 and 94, because the model learned that long random-looking queries mean phishing. When a high score has no specific reason behind it, the popup now says the link was flagged from its overall pattern and can be a false alarm. Showing "Suspicious" instead of "Likely phishing" whenever no URL reason exists was measured on the 2,120 held-out URLs (`ml/evaluate_corroboration.py`) and not adopted: 460 of the 745 phishing URLs rated dangerous (62%) have no URL reason, against 20 of the 26 legitimate ones, so it would soften about 23 real phishing links for each false alarm it fixed. Adding unsubscribe and email-tracking links as legitimate examples is planned for the next retraining.
 
 ---
 

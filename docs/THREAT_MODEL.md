@@ -138,7 +138,7 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 
 | | Threat | Control | Gap |
 |---|---|---|---|
-| T | Malicious or vulnerable dependency | Pinned versions, Dependabot weekly, `pip-audit` in CI | PS-08 |
+| T | Malicious or vulnerable dependency | Pinned versions, Dependabot monthly (grouped), `pip-audit` in CI | PS-08 |
 | T | Tampered model file | None | PS-08 |
 | E | Over-privileged workflow | Workflow `permissions: contents: read` | PS-08 |
 
