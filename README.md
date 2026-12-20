@@ -15,6 +15,8 @@ The pipeline:
 * Ships **PhishSeeker**, a Firefox/Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
 * Includes **Terraform** configuration for AWS resources.
 
+What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](docs/SCOPE.md).
+
 ---
 
 ## 📑 Table of Contents
@@ -84,6 +86,7 @@ ai-phishing-detector/
 │   │   ├── export_js_model.py           # Exports the URL model + test fixture for the extension
 │   │   ├── evaluate_modern_email.py     # Tests the email model on modern legitimate and phishing email
 │   │   ├── evaluate_live_feed.py        # Measures how much of today's OpenPhish feed the URL model catches
+│   │   ├── email_evasion_eval.py        # Tests how easily common tricks talk the email verdict out of a catch
 │   │   ├── preprocess.py                # URL cleanup, features, known-site check
 │   │   ├── train.py                     # URL model training + honest evaluation
 │   │   ├── predict.py                   # URL prediction from the command line
@@ -570,6 +573,7 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * **Less popular legitimate subdomains.** The known-site check only trusts exact hosts in the Tranco top 100,000. Hosts outside it go to the model, which can wrongly flag legitimate subdomains. Trusting every subdomain of a popular domain was measured and rejected (see [ML Models & Results](#-ml-models--results)).
 * **Dataset age and size.** The URL dataset is from 2021 and has about 11,000 URLs. Measured against the live OpenPhish feed (`ml/evaluate_live_feed.py`, run on 2026-12-18), the model catches **86.7% of current phishing URLs (260 of 300)**; the feed changes daily, and a different copy of it on 2026-12-19 gave 74.7% (224 of 300), so re-run it for a fresh number and expect it to move. The misses are mostly lookalike endings such as `roblox.com.ss`, shared hosting such as `blogspot.com` and dynamic DNS, and ordinary-looking `.com` domains. Retraining on newer data wasn't done because the only legitimate URLs with realistic paths are from the 2021 benchmark, and mixing sources would bring back the "host-only vs. has-a-path" shortcut that broke the first version.
 * **Evasion tricks.** `ml/evasion_eval.py` measures how many caught phishing URLs are still caught after common edits (free shared hosting, redirect wrappers, `www.` and trailing dots, and others); results are in [`docs/EVASION_RESULTS.md`](docs/EVASION_RESULTS.md).
+* **Email evasion.** `ml/email_evasion_eval.py` (results in [`docs/EMAIL_EVASION_RESULTS.md`](docs/EMAIL_EVASION_RESULTS.md)) applies one trick at a time to the 12 hand-written phishing emails the detector catches. With every link removed, none are still caught; wrapping links in a trusted site's redirect keeps 6 of 12, and a mix of everyday wording, a personal greeting, a plain sender name and a redirect keeps 4 of 12. Planted "checks passed" headers, HTML bodies and base64 bodies change nothing. The set is tiny (one email is about 8 percentage points), so read these as pointers, not rates.
 * **Email text model.** It was trained on Enron (about 2001) and Nazario, and on modern email it is close to a coin flip, so it now carries only 20% of the email verdict (see [ML Models & Results](#-ml-models--results)). Scams with no links (gift-card requests, lottery and job-offer fraud) are still often missed: the combined verdict caught 12 of 18 phishing emails in the modern test set. Fixing the text model needs a corpus of real, modern legitimate email, which has no public source.
 * **DistilBERT** hasn't been retrained on the new URL dataset yet.
 * **Development-style hostnames score high.** In a real-browser test, a long hyphenated GitHub Codespaces hostname scored 98 from the URL model alone. Because no page check fired, the popup then said "No warning signs found" next to a "Likely Phishing" score, which is confusing; it should list the URL model's contribution.

@@ -167,7 +167,7 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-18: PS-01 and PS-06 are **fixed** (each with regression tests); all other findings are **open**.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01 and PS-06 are **fixed** (each with regression tests); all other findings are **open**.
 
 ### PS-01: Shared hosting counts as one site (Medium, fixed)
 
@@ -255,6 +255,17 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 * **Verified by:** running the harness on a copy of the public OpenPhish feed. It measures the URL model and known-site check only, not the page checks, and not false alarms.
 * **Fix:** normalize a trailing dot and `www.` before computing host features (needs the next retrain so the JavaScript port and the model stay in step), and weigh the path and page checks more heavily when a link is on shared hosting or inside a redirect. Re-run the harness after each change.
 
+### PS-12: The email verdict leans on links (Low)
+
+`ml/email_evasion_eval.py` takes the hand-written phishing emails the detector already catches (12 of 18) and applies one trick at a time. Full table: `docs/EMAIL_EVASION_RESULTS.md`. The set is tiny, so one email is about 8 percentage points: treat these as pointers.
+
+* **Removing every link:** 0 of 12 still caught (average score change -0.475). Link scoring has half the vote and takes the highest-scoring link, and on these 12 emails the wording and sender checks alone never made up the gap.
+* **Redirects and shared hosting:** wrapping links in a well-known site's redirect keeps 6 of 12, moving them to free shared hosting keeps 8 of 12, and all four edits together (everyday wording, a personal greeting, a plain sender name, a redirect) keep 4 of 12. These mirror the URL-model weaknesses in PS-11.
+* **Wording tricks:** everyday synonyms for urgency phrases, invisible characters and look-alike letters all kept every applicable email caught, with small score drops (about -0.02 to -0.03). That does not show the keyword check is robust: on these emails the links decide the verdict, so wording barely matters either way.
+* **Holding up:** planted "SPF, DKIM and DMARC passed" headers (score change 0.000, as designed: only failures raise the score), HTML bodies and base64 bodies.
+* **Not tested:** removing the Reply-To header (none of the 18 emails has one), false alarms on legitimate mail, and anything beyond a small hand-written set.
+* **Fix:** unwrap known redirectors (such as `google.com/url?q=`) and score the inner link, give the sender and authentication checks more weight when an email has no links, and grow the test set with real mail before tuning any weights. Re-run the harness after each change.
+
 ## 7. Security requirements the code meets today
 
 * Request only the permissions the features need (`storage`, `activeTab`).
@@ -274,7 +285,8 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | URL scoring and site-key parity between the Python model and the JavaScript port | `extension/test/parity.test.mjs` (about 2,000 URLs plus about 800 site keys) |
 | Page signals, including shared-hosting cases | `extension/test/signals.test.mjs` |
 | Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (77 tests) |
+| Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 178 tests in total) |
 
 **Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`. They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
 
