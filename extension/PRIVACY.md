@@ -1,6 +1,6 @@
 # PhishSeeker privacy policy
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-19_
 
 **PhishSeeker does not collect, store on any server, share or sell any personal data. It makes no network requests.**
 
@@ -10,6 +10,8 @@ To warn you about phishing, PhishSeeker reads, locally in your browser:
 
 * the address (URL) of pages you visit and of links you hover over;
 * limited information about the current page: its title, whether it has a password field, where its forms submit to, embedded frames, automatic redirects, and the first 5,000 characters of visible text (looked at for scare wording).
+
+If you use **Check an email**, the email text you paste is analysed the same way: on your device, by the same bundled model and rules. It is not stored and not sent anywhere, and it is gone when you close the page.
 
 This is analysed on your device by a model and rules that ship inside the extension. None of it is sent anywhere. The extension has no analytics, no telemetry, no remote code, and no server.
 

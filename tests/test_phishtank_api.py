@@ -61,3 +61,19 @@ def test_failure_without_cache_reports_generic_error(monkeypatch):
 
     assert result["checked"] is False
     assert "secret" not in result["error"]
+
+
+def test_a_malformed_feed_line_does_not_break_the_refresh(monkeypatch):
+    _reset_cache(monkeypatch)
+    monkeypatch.setattr(phishtank_api.requests, "get", lambda *a, **k: FakeResponse("http://[broken\nhttp://evil.example/login\n"))
+
+    assert phishtank_api.check_url_live("http://evil.example/login")["in_database"] is True
+
+
+def test_a_malformed_url_is_answered_not_raised(monkeypatch):
+    _reset_cache(monkeypatch, urls={"http://evil.example"}, fetched_at=phishtank_api.time.time())
+
+    result = phishtank_api.check_url_live("http://[abc")
+
+    assert result["checked"] is True
+    assert result["in_database"] is False

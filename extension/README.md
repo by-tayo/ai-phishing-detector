@@ -7,6 +7,7 @@ Scores links and pages for phishing risk entirely on the device. It runs the sam
 * **Toolbar badge and popup:** a 0-100 risk score for the current page, a level (safe / suspicious / likely phishing), and the plain-English reasons.
 * **Hover badge:** hover a link to see the risk of where it goes before you click.
 * **Page checks:** a password field on an unencrypted page, a password form that posts to a different website or a raw IP, a brand name in the title of a login page on an unrelated domain, automatic redirects to another site, fake-alert wording, and hidden cross-site frames.
+* **Check an email:** the popup's "Check an email" link opens a page where you paste an email. It scores every link with the URL model and checks the sender name against the real brand domains, Reply-To mismatches, SPF/DKIM/DMARC failures (only failures raise the score), urgent wording, generic greetings, links whose shown address differs from the real one, and links to raw IP addresses. Evidence is combined the same way as for pages. It reads multipart, base64 and quoted-printable messages, runs entirely on the device, and keeps nothing. It never reads your webmail page.
 * **Trusted sites:** allowlist a site from the popup; manage the list in settings. Sites on shared hosting (`name.github.io`, `name.blogspot.com`, `name.vercel.app`) are allowlisted one by one, never as the whole host. Entries saved by earlier versions for a shared host such as `github.io` no longer match anything; remove them and allow the specific site again.
 
 ### How the score works
@@ -53,7 +54,16 @@ The Chrome build (`dist/chrome`) is not yet validated against the Chrome Web Sto
 python phishing-detector/ml/export_js_model.py
 ```
 
-The page-signal logic is pure (`src/pagesignals.js` takes a plain snapshot) and is tested without a browser. The content script and popup, which need a real browser, are not covered by automated tests.
+The page-signal logic is pure (`src/pagesignals.js` takes a plain snapshot) and is tested without a browser. So is the email check (`src/emailcheck.js`, in `test/emailcheck.test.mjs`, including timing checks on crafted input). The content script, popup and email page need a real browser and are not covered by automated tests; the email page was run once end to end in Chrome on 2026-12-19 (paste, worker, result).
+
+To measure the email check on the hand-written email set, and on the same set after each evasion trick:
+
+```bash
+python phishing-detector/ml/email_evasion_eval.py --dump-tricks /tmp/tricks.jsonl
+node extension/scripts/eval-emails.mjs --tricks /tmp/tricks.jsonl
+```
+
+On the same 56 hand-written emails it flags 13 of 18 phishing emails at "suspicious or worse" (score 35 or more) with 3 of 38 legitimate emails flagged, and 12 of 18 at "likely phishing" (70 or more) with none flagged. All three false alarms come from the URL model scoring one link in a legitimate email at 43 to 69. Among the 13 it flags at 35 or more, these tricks still got through: removing every link (5 of 13 still flagged, because the sender and wording checks remain), wrapping links in a trusted redirect (11 of 13), moving links to shared hosting (11 of 13) and the four-edit combination (11 of 13). Every other trick, including forged "passed" headers and encoded bodies, kept all of them. The edits are random, the cut-off differs from the API's, and the set is tiny (one email is about 8 points), so this is not a like-for-like comparison with the API. The checks were ported from the API's before this was measured and no weights were tuned on this set, but the set has been looked at, so expect worse on real mail.
 
 ## Layout
 
@@ -61,10 +71,12 @@ The page-signal logic is pure (`src/pagesignals.js` takes a plain snapshot) and 
 |---|---|
 | `src/urlparse.js`, `src/psl.js`, `src/scorer.js` | Port of the URL model and its feature code |
 | `src/pagesignals.js`, `src/scoring.js` | Page checks and the combined score |
+| `src/emailcheck.js`, `email/` | On-device email check and its page |
 | `src/background.js` | Service worker: scoring, per-tab results, badge |
 | `src/content.js` | Reads the page, shows hover badges |
 | `popup/`, `options/` | Extension UI |
 | `scripts/build.mjs` | Builds per-browser manifests |
+| `scripts/eval-emails.mjs` | Measures the email check on the hand-written email set |
 | `scripts/make-icons.mjs` | Generates `icons/` (no dependencies) |
 | `PRIVACY.md` | Privacy policy |
 

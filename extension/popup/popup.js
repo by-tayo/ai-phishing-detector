@@ -39,6 +39,12 @@ $("settings").onclick = (event) => {
   api.runtime.openOptionsPage();
 };
 
+$("email").onclick = async (event) => {
+  event.preventDefault();
+  await api.tabs.create({ url: api.runtime.getURL("email/email.html") });
+  window.close();
+};
+
 const [tab] = await api.tabs.query({ active: true, currentWindow: true });
 const result = tab && /^https?:\/\//i.test(tab.url || "") ? await api.runtime.sendMessage({ type: "get-result", tabId: tab.id, url: tab.url }) : null;
 if (result) {

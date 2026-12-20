@@ -142,3 +142,13 @@ def test_popular_subdomain_hosts_are_trusted_by_exact_host_only():
     # Trust is for the listed host, not every subdomain of its domain.
     assert not known_domain("https://totally-made-up-host-1234.python.org/login")
     assert not known_domain("https://docs.python.org.evil-host.cn/login")
+
+
+def test_check_live_with_a_malformed_url_is_not_a_server_error(monkeypatch):
+    from ml import phishtank_api
+
+    monkeypatch.setitem(phishtank_api._cache, "urls", set())
+    monkeypatch.setitem(phishtank_api._cache, "fetched_at", phishtank_api.time.time())
+    response = client.post("/check-live", json={"text": "http://[abc"})
+    assert response.status_code == 200
+    assert response.json()["in_database"] is False

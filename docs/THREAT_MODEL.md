@@ -65,6 +65,7 @@ The extension never contacts the backend. It scores everything on-device, and it
 | Page DOM (title, forms, iframes, meta refresh, first 5,000 characters of text) | Page author | `content.js`, then `pagesignals.js` |
 | Link `href` on hover | Page author | `urlparse.js`, `scorer.js` |
 | `runtime.onMessage` | Any extension script | `background.js` |
+| Pasted email in "Check an email" (up to 200,000 characters) | Email author, via the person who pastes it | `emailcheck.js` (hand-written scanners, no backtracking patterns on the input), `background.js` |
 | `POST /predict`, `/check-live` (up to 2,048 characters) | Any network client | model, `urlparse` |
 | `POST /predict/email` (up to 50,000 characters) | Any network client | Python `email` parser, regexes in `email_heuristics.py` |
 | OpenPhish feed | Third party | `phishtank_api.py` |
@@ -84,7 +85,7 @@ The extension never contacts the backend. It scores everything on-device, and it
 | T | Page changes the DOM to alter what is scanned | Snapshot is data only; `form.action` is read from the attribute so `<input name="action">` can't override it | PS-02 |
 | I | Page reads the verdict | Result is shown in a closed shadow root and sent back only to the content script's isolated world | |
 | D | Page floods the extension with events | Snapshot sends capped at 5 | PS-03 |
-| E | Page runs code in the extension | No `innerHTML`, `eval`, `new Function` or `document.write` anywhere in `src/`, `popup/` or `options/` (searched); all text is set with `textContent` | |
+| E | Page runs code in the extension | No `innerHTML`, `eval`, `new Function` or `document.write` anywhere in `src/`, `popup/`, `options/` or `email/` (searched); all text is set with `textContent` | |
 
 ### 4.2 Background worker and messaging
 
@@ -93,6 +94,8 @@ The extension never contacts the backend. It scores everything on-device, and it
 | S | Another extension or site sends messages | `sender.id` must equal this extension's id | |
 | T | Malformed snapshot corrupts state | `sanitizeSnapshot` forces types, clips lengths and counts, and takes the URL from `sender.tab.url`, not from the message | |
 | T | Prototype tricks via `message.type` | Handlers are looked up with `Object.hasOwn` | |
+| T | A web page or another extension script asks the worker to analyse text (`check-email`) | The handler runs only for messages from the extension's own `email/email.html`, requires a string and clips it to 200,000 characters | |
+| D | A crafted email makes the email check slow | Anchors and tags are found with single-pass scanners, links scored are capped at 200, and tests time crafted inputs (nested `<a`, `<<<<`, repeated `http://`) | Not tested at scale in a real browser |
 | I | One tab reads or overwrites another tab's result | | PS-04 |
 | D | Many `score-url` messages | Input length capped at 2,048; no rate limit | PS-03 |
 | E | Remote code | None: no remote scripts, no network, Manifest V3 default content security policy | |
@@ -167,7 +170,7 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-18: PS-01 and PS-06 are **fixed** (each with regression tests); all other findings are **open**.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-06 and PS-13 are **fixed** (each with regression tests); all other findings are **open**.
 
 ### PS-01: Shared hosting counts as one site (Medium, fixed)
 
@@ -255,6 +258,27 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 * **Verified by:** running the harness on a copy of the public OpenPhish feed. It measures the URL model and known-site check only, not the page checks, and not false alarms.
 * **Fix:** normalize a trailing dot and `www.` before computing host features (needs the next retrain so the JavaScript port and the model stay in step), and weigh the path and page checks more heavily when a link is on shared hosting or inside a redirect. Re-run the harness after each change.
 
+### PS-12: The email verdict leans on links (Low)
+
+`ml/email_evasion_eval.py` takes the hand-written phishing emails the detector already catches (12 of 18) and applies one trick at a time. Full table: `docs/EMAIL_EVASION_RESULTS.md`. The set is tiny, so one email is about 8 percentage points: treat these as pointers.
+
+* **Removing every link:** 0 of 12 still caught (average score change -0.475). Link scoring has half the vote and takes the highest-scoring link, and on these 12 emails the wording and sender checks alone never made up the gap.
+* **Redirects and shared hosting:** wrapping links in a well-known site's redirect keeps 6 of 12, moving them to free shared hosting keeps 8 of 12, and all four edits together (everyday wording, a personal greeting, a plain sender name, a redirect) keep 4 of 12. These mirror the URL-model weaknesses in PS-11.
+* **Wording tricks:** everyday synonyms for urgency phrases, invisible characters and look-alike letters all kept every applicable email caught, with small score drops (about -0.02 to -0.03). That does not show the keyword check is robust: on these emails the links decide the verdict, so wording barely matters either way.
+* **Holding up:** planted "SPF, DKIM and DMARC passed" headers (score change 0.000, as designed: only failures raise the score), HTML bodies and base64 bodies.
+* **Not tested:** removing the Reply-To header (none of the 18 emails has one), false alarms on legitimate mail, and anything beyond a small hand-written set.
+* **Partly addressed on the device:** the extension's "Check an email" combines evidence so that sender and wording checks can flag an email with no links. On the same 56 hand-written emails, with the extension's cut-off of 35, removing every link still left 5 of 13 caught emails flagged, a trusted redirect 11 of 13, shared hosting 11 of 13 and the four-edit combination 11 of 13 (`extension/README.md`). That is a rough comparison: the edits are random, the cut-off differs and the set is tiny. The API's verdict is unchanged.
+* **Fix for the API:** unwrap known redirectors (such as `google.com/url?q=`) and score the inner link, give the sender and authentication checks more weight when an email has no links, and grow the test set with real mail before tuning any weights. Re-run the harness after each change.
+
+### PS-13: A malformed URL caused a server error in `/check-live` (Low, fixed)
+
+`ml/phishtank_api.py` normalised URLs with `urlsplit`, which raises `ValueError` on input such as `http://[abc`.
+
+* **Effect:** `POST /check-live` with that text returned HTTP 500 instead of an answer. The same call also ran on every line of the OpenPhish feed, so one malformed line in the feed would have made every live check fail until the feed changed.
+* **Verified by:** sending about 20 odd URLs and emails to `/predict`, `/check-live` and `/predict/email` with the real app. Only `/check-live` with `http://[abc` and `http://[::1` returned 500.
+* **Status: fixed on this branch.** A URL that cannot be parsed is compared as typed. Regression tests cover the endpoint, the cache and a malformed feed line.
+* **Not covered:** the fuzz run was a few dozen inputs, not a fuzzer.
+
 ## 7. Security requirements the code meets today
 
 * Request only the permissions the features need (`storage`, `activeTab`).
@@ -274,9 +298,11 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | URL scoring and site-key parity between the Python model and the JavaScript port | `extension/test/parity.test.mjs` (about 2,000 URLs plus about 800 site keys) |
 | Page signals, including shared-hosting cases | `extension/test/signals.test.mjs` |
 | Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (77 tests) |
+| Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
+| On-device email check: header, encoding and multipart parsing, wording evasions, forged-pass headers, crafted input for slowness | `extension/test/emailcheck.test.mjs` |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 208 tests in total) |
 
-**Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`. They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
+**Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
 
 ## 9. Not assessed
 
@@ -289,6 +315,6 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 ## 10. Suggested order of fixes
 
 1. ~~PS-01~~ (fixed) and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
-2. ~~PS-06~~ (fixed).
+2. ~~PS-06~~ (fixed) and ~~PS-13~~ (fixed).
 3. PS-03 and PS-04: small hardening changes.
 4. PS-07 and PS-08: needed before any real deployment.
