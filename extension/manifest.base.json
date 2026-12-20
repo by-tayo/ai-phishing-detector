@@ -5,7 +5,8 @@
   "description": "Warns about phishing links and pages using an on-device model. Nothing leaves your browser.",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "downloads"
   ],
   "content_scripts": [
     {

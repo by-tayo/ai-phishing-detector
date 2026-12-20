@@ -34,6 +34,25 @@ function render(result) {
   };
 }
 
+function renderDownloads(list) {
+  $("downloads").hidden = !list.length;
+  $("download-list").replaceChildren(...list.map((entry) => {
+    const li = document.createElement("li");
+    li.dataset.level = entry.level;
+    const title = document.createElement("strong");
+    title.textContent = `${entry.name} (${LABELS[entry.level]}${entry.host ? `, from ${entry.host}` : ""})`;
+    const why = document.createElement("span");
+    why.textContent = entry.reasons.join(". ");
+    li.append(title, why);
+    return li;
+  }));
+}
+
+$("dismiss").onclick = async () => {
+  await api.runtime.sendMessage({ type: "dismiss-downloads" });
+  renderDownloads([]);
+};
+
 $("settings").onclick = (event) => {
   event.preventDefault();
   api.runtime.openOptionsPage();
@@ -44,6 +63,9 @@ $("email").onclick = async (event) => {
   await api.tabs.create({ url: api.runtime.getURL("email/email.html") });
   window.close();
 };
+
+const downloads = await api.runtime.sendMessage({ type: "get-downloads" });
+if (Array.isArray(downloads)) renderDownloads(downloads);
 
 const [tab] = await api.tabs.query({ active: true, currentWindow: true });
 const result = tab && /^https?:\/\//i.test(tab.url || "") ? await api.runtime.sendMessage({ type: "get-result", tabId: tab.id, url: tab.url }) : null;

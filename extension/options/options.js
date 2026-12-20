@@ -23,7 +23,7 @@ async function renderAllowlist() {
 }
 
 const settings = await getSettings();
-for (const key of ["pageAnalysis", "hoverBadges"]) {
+for (const key of ["pageAnalysis", "hoverBadges", "downloadChecks"]) {
   const box = document.getElementById(key);
   box.checked = settings[key];
   box.onchange = () => api.storage.sync.set({ [key]: box.checked });

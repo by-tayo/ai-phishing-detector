@@ -4,6 +4,7 @@ import { combine } from "./scoring.js";
 import { analyzeEmail, MAX_INPUT_CHARS } from "./emailcheck.js";
 import { createScorer } from "./scorer.js";
 import { createWindowLimiter } from "./throttle.js";
+import { analyzeDownload } from "./downloadcheck.js";
 
 const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a" };
 const MAX_URL_LENGTH = 2048;
@@ -51,11 +52,30 @@ async function evaluate(url, snapshot) {
   return { ...combine(scorer.scoreUrl(url), signals), domain, url };
 }
 
-async function showBadge(tabId, result) {
-  const text = result.level === "allowlisted" ? "" : String(result.score);
-  await api.action.setBadgeText({ tabId, text });
-  await api.action.setBadgeBackgroundColor({ tabId, color: COLORS[result.level] });
+// A risky download puts a "!" on the tab that was in front when it started (a download has no tab of its own).
+// The marks live in session storage because the worker restarts often and would otherwise forget them.
+const ALERT_KEY = "downloadAlertTabs";
+const DOWNLOADS_KEY = "downloads";
+const MAX_DOWNLOAD_WARNINGS = 10;
+
+async function readSession(key, fallback) {
+  if (sessionStore) return (await sessionStore.get(key))[key] ?? fallback;
+  return memory.get(key) ?? fallback;
 }
+
+async function writeSession(key, value) {
+  if (sessionStore) await sessionStore.set({ [key]: value });
+  else memory.set(key, value);
+}
+
+async function showBadge(tabId, result) {
+  const alert = (await readSession(ALERT_KEY, {}))[tabId];
+  const text = alert ? "!" : result.level === "allowlisted" ? "" : String(result.score);
+  await api.action.setBadgeText({ tabId, text });
+  await api.action.setBadgeBackgroundColor({ tabId, color: COLORS[alert ?? result.level] });
+}
+
+const fromPopup = (sender) => sender.url === api.runtime.getURL("popup/popup.html");
 
 const handlers = {
   async page(message, sender) {
@@ -87,7 +107,7 @@ const handlers = {
   // that page's address, so it is refused: otherwise a compromised content script could read or overwrite
   // another tab's result. (Same check as check-email.)
   async "get-result"(message, sender) {
-    if (sender.url !== api.runtime.getURL("popup/popup.html")) return null;
+    if (!fromPopup(sender)) return null;
     if (!Number.isInteger(message.tabId) || typeof message.url !== "string") return null;
     const stored = await loadResult(message.tabId);
     if (stored && stored.url === message.url) return stored;
@@ -96,6 +116,25 @@ const handlers = {
     await saveResult(message.tabId, result);
     await showBadge(message.tabId, result);
     return result;
+  },
+
+  // The warnings about risky downloads, for the popup only.
+  async "get-downloads"(message, sender) {
+    if (!fromPopup(sender)) return null;
+    return readSession(DOWNLOADS_KEY, []);
+  },
+
+  async "dismiss-downloads"(message, sender) {
+    if (!fromPopup(sender)) return null;
+    const alerts = await readSession(ALERT_KEY, {});
+    await writeSession(DOWNLOADS_KEY, []);
+    await writeSession(ALERT_KEY, {});
+    for (const tabId of Object.keys(alerts).map(Number)) {
+      const stored = await loadResult(tabId);
+      if (stored) await showBadge(tabId, stored);
+      else await api.action.setBadgeText({ tabId, text: "" });
+    }
+    return true;
   },
 };
 
@@ -108,9 +147,61 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+// Downloads. Only the file name, the declared type and the link are looked at; the file is never read.
+// A page can start downloads as fast as it likes, so the work is limited here, and the stored list is short.
+const downloadLimit = createWindowLimiter({ max: 30, windowMs: 10_000 });
+let downloadQueue = Promise.resolve(); // one read-change-write of the stored list at a time
+
+async function recordDownload(id, verdict, host) {
+  const list = (await readSession(DOWNLOADS_KEY, [])).filter((entry) => entry.id !== id);
+  if (verdict.level === "safe") return writeSession(DOWNLOADS_KEY, list);
+  const entry = { id, name: verdict.name, host, level: verdict.level, score: verdict.score, reasons: verdict.reasons, at: Date.now() };
+  await writeSession(DOWNLOADS_KEY, [entry, ...list].slice(0, MAX_DOWNLOAD_WARNINGS));
+  const [front] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+  if (front?.id === undefined) return;
+  const alerts = await readSession(ALERT_KEY, {});
+  alerts[front.id] = verdict.level;
+  await writeSession(ALERT_KEY, alerts);
+  await api.action.setBadgeText({ tabId: front.id, text: "!" });
+  await api.action.setBadgeBackgroundColor({ tabId: front.id, color: COLORS[verdict.level] });
+}
+
+async function checkDownload(item) {
+  const settings = await getSettings();
+  if (!settings.downloadChecks || !item || !Number.isInteger(item.id)) return;
+  const { scorer } = await ready;
+  const url = [item.finalUrl, item.url].find(isWebUrl) ?? null;
+  if (url && settings.allowlist.includes(scorer.siteKey(url))) return;
+  const urlResult = url ? combine(scorer.scoreUrl(url), []) : null;
+  const verdict = analyzeDownload({ filename: item.filename, url, mime: item.mime }, urlResult);
+  const host = url ? new URL(url).hostname : "";
+  await recordDownload(item.id, verdict, host);
+}
+
+function queueDownloadCheck(item) {
+  if (!downloadLimit.allow("all")) return;
+  downloadQueue = downloadQueue.then(() => checkDownload(item)).catch(() => {});
+}
+
+if (api.downloads) {
+  api.downloads.onCreated.addListener(queueDownloadCheck);
+  // Chrome often knows the real file name only after the download starts, so look again once it arrives.
+  api.downloads.onChanged.addListener((delta) => {
+    if (!delta.filename?.current) return;
+    api.downloads.search({ id: delta.id }).then(([item]) => {
+      if (item) queueDownloadCheck(item);
+    }).catch(() => {});
+  });
+}
+
 api.tabs.onRemoved.addListener((tabId) => {
   scoreUrlLimit.forget(tabId);
   pageLimit.forget(tabId);
   if (sessionStore) sessionStore.remove(`tab:${tabId}`);
   else memory.delete(tabId);
+  readSession(ALERT_KEY, {}).then((alerts) => {
+    if (alerts[tabId] === undefined) return;
+    delete alerts[tabId];
+    return writeSession(ALERT_KEY, alerts);
+  }).catch(() => {});
 });

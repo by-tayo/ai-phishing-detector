@@ -8,6 +8,7 @@ Scores links and pages for phishing risk entirely on the device. It runs the sam
 * **Hover badge:** hover a link to see the risk of where it goes before you click.
 * **Page checks:** a password field on an unencrypted page, a password form that posts to a different website or a raw IP, a brand name in the title of a login page on an unrelated domain, automatic redirects to another site, fake-alert wording, and hidden cross-site frames.
 * **Check an email:** the popup's "Check an email" link opens a page where you paste an email. It scores every link with the URL model and checks the sender name against the real brand domains, Reply-To mismatches, SPF/DKIM/DMARC failures (only failures raise the score), urgent wording, generic greetings, links whose shown address differs from the real one, and links to raw IP addresses. Evidence is combined the same way as for pages. It reads multipart, base64 and quoted-printable messages, runs entirely on the device, and keeps nothing. It never reads your webmail page.
+* **Download warnings:** when a download starts, PhishSeeker looks at its file name, the type the server declared and the link, never at the file. It warns about a program or script dressed up as a document (`invoice.pdf.exe`, hidden text-direction characters, a long run of spaces), a name that contradicts the server's declared type, a program or script over plain http, and a download from a link the URL model rates as dangerous. A "!" badge appears on the tab in front and the popup lists the warnings, with a Dismiss button. It does not block anything and it is not malware scanning: a harmful file with an ordinary name from an ordinary link passes. Turn it off in settings. It needs the `downloads` permission.
 * **Trusted sites:** allowlist a site from the popup; manage the list in settings. Sites on shared hosting (`name.github.io`, `name.blogspot.com`, `name.vercel.app`) are allowlisted one by one, never as the whole host. Entries saved by earlier versions for a shared host such as `github.io` no longer match anything; remove them and allow the specific site again.
 
 ### How the score works
@@ -54,7 +55,7 @@ The Chrome build (`dist/chrome`) is not yet validated against the Chrome Web Sto
 python phishing-detector/ml/export_js_model.py
 ```
 
-The page-signal logic is pure (`src/pagesignals.js` takes a plain snapshot) and is tested without a browser. So is the email check (`src/emailcheck.js`, in `test/emailcheck.test.mjs`, including timing checks on crafted input). The content script, popup and email page need a real browser and are not covered by automated tests; the email page was run once end to end in Chrome on 2026-12-19 (paste, worker, result).
+The page-signal logic is pure (`src/pagesignals.js` takes a plain snapshot) and is tested without a browser. So is the email check (`src/emailcheck.js`, in `test/emailcheck.test.mjs`, including timing checks on crafted input). The download rules (`src/downloadcheck.js`, in `test/downloadcheck.test.mjs`) are pure too. The content script, popup and email page need a real browser and are not covered by automated tests; the email page was run once end to end in Chrome on 2026-12-19 (paste, worker, result).
 
 To measure the email check on the hand-written email set, and on the same set after each evasion trick:
 
@@ -72,6 +73,7 @@ On the same 56 hand-written emails it flags 13 of 18 phishing emails at "suspici
 | `src/urlparse.js`, `src/psl.js`, `src/scorer.js` | Port of the URL model and its feature code |
 | `src/pagesignals.js`, `src/scoring.js` | Page checks and the combined score |
 | `src/emailcheck.js`, `email/` | On-device email check and its page |
+| `src/downloadcheck.js` | File-name, type and link rules for download warnings |
 | `src/background.js` | Service worker: scoring, per-tab results, badge |
 | `src/content.js` | Reads the page, shows hover badges |
 | `popup/`, `options/` | Extension UI |
@@ -83,7 +85,8 @@ On the same 56 hand-written emails it flags 13 of 18 phishing emails at "suspici
 ## Known limits
 
 * Only runs on http and https pages; no tooltips inside cross-origin iframes.
+* Download warnings use hand-set weights that were not measured on real downloads, so false alarms and misses on real traffic are unknown. A program or script from a trusted https site gets half credit for its type, and a download started in a background tab puts the badge on the front tab.
 * Page checks are simple heuristics and will miss pages that hide their login form until after load or inside shadow DOM or canvas.
 * The model sees URL text only, so a clean-looking URL on an attacker's own domain can pass.
 * Long links with random-looking parts, such as the tracking links in newsletters (unsubscribe links, for example), can score high even though they are legitimate. When a high score has no specific reason behind it, the popup says so and that it can be a false alarm. Measured on the held-out URLs, requiring a second signal before "Likely phishing" would have softened about 23 real phishing links for each false alarm it fixed, so the verdict was not changed; adding such links as legitimate examples is planned for the next retraining.
-* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). A scripted real-Chrome check (`extension/scripts/browser_check.py`, run by hand) later covered the hover badge, a late login form, the popup and "Trust this site" on local test pages. Firefox: the build passes `web-ext lint`, but it has not been run in Firefox.
+* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). A scripted real-Chrome check (`extension/scripts/browser_check.py`, run by hand) later covered the hover badge, a late login form, the popup, "Trust this site" and the download warnings on local test pages. Firefox: the build passes `web-ext lint`, but it has not been run in Firefox.

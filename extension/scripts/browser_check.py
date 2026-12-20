@@ -5,13 +5,16 @@
     python extension/scripts/browser_check.py --ext /path/to/build  # checks another build
 
 It starts a throwaway web server on localhost, loads the built extension into Chrome in headless mode
-and checks four things the unit tests cannot reach:
+and checks things the unit tests cannot reach:
 
   1. A page that burns through several cheap DOM changes and then adds a real password form that posts
      to another site is still checked (finding PS-02).
   2. The hover badge shows for a real mouse hover and does not show for an event the page made up (PS-03).
   3. "Trust this site" stores the site and the next check reports it as trusted.
   4. The popup can still read a tab's result.
+  5. A download named like a document but really a program is warned about (badge and popup list); an ordinary
+     document download is not; trusted sites and the settings switch are respected. The extension never opens
+     or reads the downloaded files.
 
 Playwright and Chrome must be installed (pip install playwright; Chrome at /usr/bin/google-chrome,
 or pass --chrome). Pages use made-up data only. Exit code 1 if anything fails.
@@ -46,13 +49,25 @@ setTimeout(() => {
 <p><a id="fake" href="http://paypa1-verify.com/signin">synthetic hover target</a></p>
 </body>""",
     "/plain": "<!doctype html><title>Plain</title><p>hello</p>",
+    "/downloads": """<!doctype html><title>Files</title><body>
+<a id="bad" href="/files/invoice.pdf.exe" download>invoice</a>
+<a id="good" href="/files/report.pdf" download>report</a></body>""",
 }
+FILES = {"/files/invoice.pdf.exe": b"MZ not a real program, just bytes", "/files/report.pdf": b"%PDF-1.4 not a real document"}
 DANGER_RGB = (198, 40, 40)  # the badge colour for "dangerous" (content.js)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
-        body = PAGES.get(self.path.split("?")[0])
+        path = self.path.split("?")[0]
+        if path in FILES:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{path.rsplit("/", 1)[1]}"')
+            self.end_headers()
+            self.wfile.write(FILES[path])
+            return
+        body = PAGES.get(path)
         self.send_response(200 if body else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -173,6 +188,58 @@ def main():
         page.wait_for_timeout(1500)
         _, result = popup_result(url)
         check("after trusting, the site is reported as trusted", bool(result) and result["level"] == "allowlisted")
+        page.close()
+
+        # 5. downloads. Check 3 trusted localhost, and trusted sites are skipped, so start from an empty list.
+        sw.evaluate("chrome.storage.sync.set({allowlist: []})")
+        url = f"{base}/downloads"
+        page = open_page(url)
+        page.wait_for_timeout(1000)
+        tid = tab_ids[url]
+        with page.expect_download() as first:
+            page.click("#bad")
+        first.value.path()  # wait until the file has arrived
+        page.wait_for_timeout(1500)
+        with page.expect_download() as second:
+            page.click("#good")
+        second.value.path()
+        page.wait_for_timeout(1500)
+
+        ext_page = ctx.new_page()
+        ext_page.goto(f"chrome-extension://{ext_id}/popup/popup.html")
+        listed = ext_page.evaluate("chrome.runtime.sendMessage({type: 'get-downloads'})") or []
+        # Playwright saves every download under a random name, so the extension also reads the link's own file name.
+        bad = next((e for e in listed if e["name"] == "invoice.pdf.exe"), None)
+        check("a document-named program is warned about", bool(bad) and bad["level"] == "dangerous"
+              and any("Looks like a .pdf file but is really a program" in r for r in bad["reasons"]),
+              f"warned: {[e['name'] for e in listed]}")
+        others = [e for e in listed if e is not bad]
+        about_file = [r for e in others for r in e["reasons"] if not r.startswith("The download link scores")]
+        check("an ordinary document gets no warning about the file itself", not about_file, f"reasons: {about_file}")
+        check("the warning keeps only the file name and host, not the link",
+              bool(bad) and set(bad) == {"id", "name", "host", "level", "score", "reasons", "at"} and bad["host"] == "localhost"
+              and "/files/" not in str(bad), str({k: v for k, v in (bad or {}).items() if k != "reasons"}))
+        badge = ext_page.evaluate("([tabId]) => chrome.action.getBadgeText({tabId})", [tid])
+        check("the tab in front shows a ! badge", badge == "!", f"badge {badge!r}")
+        ext_page.evaluate("chrome.runtime.sendMessage({type: 'dismiss-downloads'})")
+        after = ext_page.evaluate("chrome.runtime.sendMessage({type: 'get-downloads'})")
+        badge = ext_page.evaluate("([tabId]) => chrome.action.getBadgeText({tabId})", [tid])
+        check("Dismiss clears the list and the ! badge", after == [] and badge != "!", f"list {after}, badge {badge!r}")
+
+        def download_bad_again():
+            with page.expect_download() as info:
+                page.click("#bad")
+            info.value.path()
+            page.wait_for_timeout(1500)
+            return ext_page.evaluate("chrome.runtime.sendMessage({type: 'get-downloads'})") or []
+
+        sw.evaluate("chrome.storage.sync.set({allowlist: ['localhost']})")
+        check("downloads from a site you trust are not checked", download_bad_again() == [])
+        sw.evaluate("chrome.storage.sync.set({allowlist: [], downloadChecks: false})")
+        check("turning the setting off stops the checks", download_bad_again() == [])
+        sw.evaluate("chrome.storage.sync.set({downloadChecks: true})")
+        check("turning it back on resumes them", any(e["name"] == "invoice.pdf.exe" for e in download_bad_again()))
+        ext_page.close()
         page.close()
         ctx.close()
 

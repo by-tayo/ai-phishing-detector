@@ -20,3 +20,9 @@ a { color: #0550ae; font-size: 13px; }
 [data-level="suspicious"] { --color: var(--suspicious); }
 [data-level="dangerous"] { --color: var(--dangerous); }
 [data-level="allowlisted"] { --color: var(--allowlisted); }
+#downloads { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e5e8eb; }
+#downloads h2 { margin: 0; font-size: 13px; }
+#download-list { list-style: none; padding: 0; }
+#download-list li { padding-left: 8px; border-left: 3px solid var(--color); }
+#download-list strong { display: block; word-break: break-all; }
+#download-list span { color: #57606a; font-size: 12px; }

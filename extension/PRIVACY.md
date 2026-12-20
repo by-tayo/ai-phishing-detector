@@ -1,6 +1,6 @@
 # PhishSeeker privacy policy
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-20_
 
 **PhishSeeker does not collect, store on any server, share or sell any personal data. It makes no network requests.**
 
@@ -9,6 +9,7 @@ _Last updated: 2026-12-19_
 To warn you about phishing, PhishSeeker reads, locally in your browser:
 
 * the address (URL) of pages you visit and of links you hover over;
+* the name, declared type and link of files you download (never the file itself), to warn about risky ones;
 * limited information about the current page: its title, whether it has a password field, where its forms submit to, embedded frames, automatic redirects, and the first 5,000 characters of visible text (looked at for scare wording).
 
 If you use **Check an email**, the email text you paste is analysed the same way: on your device, by the same bundled model and rules. It is not stored and not sent anywhere, and it is gone when you close the page.
@@ -19,6 +20,7 @@ This is analysed on your device by a model and rules that ship inside the extens
 
 * **Settings and your trusted-sites list**, in the browser's extension storage. If you use browser sync (for example Firefox Sync), your browser may sync these between your devices under your own account. PhishSeeker never receives them.
 * **The latest result for each open tab** (URL, score and reasons), in memory for the session only. It is discarded when the tab closes or the browser quits.
+* **Download warnings:** for up to 10 risky downloads, the file name, the host it came from, the score and the reasons, in memory for the session only. The full link and the file are not stored. They are discarded when you press Dismiss or the browser quits.
 
 Page content and visited addresses are not saved.
 
@@ -26,6 +28,7 @@ Page content and visited addresses are not saved.
 
 * `storage`: save your settings and trusted-sites list.
 * `activeTab`: read the address of the tab you open the popup on.
+* `downloads`: be told when a download starts and read its name, type and link, so it can warn about risky files. It never opens, cancels, pauses or deletes a download. You can turn this off in settings.
 * Content script on http and https pages: read the page as described above, so it can show the badge and the hover tooltip.
 
 ## Third parties

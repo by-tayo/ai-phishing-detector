@@ -104,7 +104,10 @@ The extension never contacts the backend. It scores everything on-device, and it
 |---|---|---|---|
 | T | Trusted-sites list too broad | Stored per site: a site on shared hosting such as `name.github.io` is its own entry (PS-01, fixed) | |
 | I | Browsing history stored | Only the latest result per tab, in `storage.session` (memory), removed when the tab closes | |
-| E | Over-broad permissions | Only `storage` and `activeTab`; no `host_permissions` | |
+| E | Over-broad permissions | Only `storage`, `activeTab` and `downloads`; no `host_permissions`. Of the downloads API it uses only the create and change events and `search`; it never cancels, pauses, opens or deletes a download | PS-14 |
+| I | Download names stored | At most 10 warnings (file name, host, level, score, reasons), in `storage.session` (memory). Never the full link, and never the file | |
+| S | A file name disguises the file type | Rules for a program behind a document ending, hidden text-direction characters, long space padding, and a server type that contradicts the name | PS-14 |
+| D | A page starts downloads in a loop | One limit of 30 checks per 10 s for the whole worker, and the stored list is capped at 10 | |
 
 ### 4.4 Backend API
 
@@ -164,7 +167,7 @@ None. The unused Terraform configuration was removed (see PS-07), and nothing in
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-02, PS-03, PS-04, PS-06 and PS-13 are **fixed** and PS-07 is **resolved by removal**; PS-05 is accepted, PS-10 is informational and all other findings are **open**.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-20: PS-01, PS-02, PS-03, PS-04, PS-06 and PS-13 are **fixed** and PS-07 is **resolved by removal**; PS-05 and PS-14 are accepted, PS-10 is informational and all other findings are **open**.
 
 ### PS-01: Shared hosting counts as one site (Medium, fixed)
 
@@ -277,9 +280,20 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 * **Status: fixed on this branch.** A URL that cannot be parsed is compared as typed. Regression tests cover the endpoint, the cache and a malformed feed line.
 * **Not covered:** the fuzz run was a few dozen inputs, not a fuzzer.
 
+### PS-14: Download checks read names and links, not files (Info, accepted)
+
+PhishSeeker warns about risky downloads (`extension/src/downloadcheck.js`). It looks only at the file name, the type the server declared and the link. It never opens or reads the file.
+
+* **Effect:** a harmful file with an ordinary name from an ordinary link passes. A program or script from a trusted site over https gets half credit for its type, so on its own it raises no warning (browsers' own download protection still applies). The warning is a "!" badge on the tab that was in front and a list in the popup; nothing is blocked or paused. A download started in a background tab puts the badge on the front tab.
+* **Cost of the feature:** it needs the `downloads` permission, which Chrome and Firefox show in the permission prompt. The code uses only the create and change events and `search`.
+* **Verified by:** unit tests on the rules, and the real-Chrome script (warning, badge, popup list, dismiss, trusted site, settings switch).
+* **Status: accepted.** This is a phishing check on the delivery of a file, not malware scanning, and the README says so. The weights (`downloadcheck.js`) were set by hand and not measured on real downloads, so false alarms and misses on real traffic are unknown.
+* **Not covered:** Firefox (lint only), partial download names other than the usual temporary endings, and downloads from sites that serve a different name through `Content-Disposition` than the link shows.
+
 ## 7. Security requirements the code meets today
 
-* Request only the permissions the features need (`storage`, `activeTab`).
+* Request only the permissions the features need (`storage`, `activeTab`, `downloads`).
+* Judge a download from its name, declared type and link only: never open, read, cancel, pause or delete it.
 * Send no data off the device from the extension.
 * Treat page data as untrusted: validate type and size before use, and take the page URL from the browser, not the page.
 * Never insert page-derived text as markup.
@@ -299,10 +313,11 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
 | On-device email check: header, encoding and multipart parsing, wording evasions, forged-pass headers, crafted input for slowness | `extension/test/emailcheck.test.mjs` |
 | Per-tab request limiter used by the worker | `extension/test/throttle.test.mjs` |
-| Real Chrome: late login form, made-up versus real hover, popup reading a result, "Trust this site" | `extension/scripts/browser_check.py` (run by hand, not in CI) |
+| Download rules: disguised names, hidden characters, server type mismatch, plain http, dangerous links, trusted sites, odd input | `extension/test/downloadcheck.test.mjs` (21 tests) |
+| Real Chrome: late login form, made-up versus real hover, popup reading a result, "Trust this site", download warnings (badge, list, trusted site, settings switch) | `extension/scripts/browser_check.py` (run by hand, not in CI) |
 | API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 207 tests in total) |
 
-**Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). **Real-browser script (Chrome, 2026-12-19):** `browser_check.py` loads the built extension in headless Chrome and checks PS-02 and PS-03 (it fails on the old content script and passes on the new one), the hover badge, the popup reading a result and "Trust this site". It needs Chrome and Playwright, so it is not part of CI. **Firefox:** the build passes `web-ext lint` with no errors or warnings; the extension has not been run in Firefox. **Not tested:** adversarial or fuzzed inputs beyond the unit tests, a compromised content script, and load behavior of the API. PS-01 and PS-06 have regression tests.
+**Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). **Real-browser script (Chrome, 2026-12-19):** `browser_check.py` loads the built extension in headless Chrome and checks PS-02 and PS-03 (it fails on the old content script and passes on the new one), the hover badge, the popup reading a result, "Trust this site" and the download warnings (a document-named program is warned about, an ordinary document is not, trusted sites and the settings switch are respected; run against the build from `main` it fails the warning checks). Chrome headless saves downloads under random names, so that script also relies on the link's file name; the file-name rules themselves are covered by the unit tests. It needs Chrome and Playwright, so it is not part of CI. **Firefox:** the build passes `web-ext lint` with no errors or warnings; the extension has not been run in Firefox. **Not tested:** adversarial or fuzzed inputs beyond the unit tests, a compromised content script, and load behavior of the API. PS-01 and PS-06 have regression tests.
 
 ## 9. Not assessed
 
