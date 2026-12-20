@@ -12,6 +12,13 @@ updates:
       python-dependencies:
         patterns:
           - "*"
+    # The saved models (*.pkl) were trained with these versions, and loading a pickle under a different
+    # scikit-learn, xgboost or pandas can warn or break. Upgrade them together with a retrain, then delete
+    # these three entries.
+    ignore:
+      - dependency-name: scikit-learn
+      - dependency-name: xgboost
+      - dependency-name: pandas
   - package-ecosystem: docker
     directory: /
     schedule:
