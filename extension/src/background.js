@@ -70,7 +70,8 @@ const handlers = {
   async "check-email"(message, sender) {
     if (typeof message.text !== "string" || sender.url !== api.runtime.getURL("email/email.html")) return null;
     const { scorer, brandDomains } = await ready;
-    return analyzeEmail(message.text.slice(0, MAX_INPUT_CHARS), { scorer, brandDomains });
+    // One character past the limit, so analyzeEmail can tell the person that the rest was not checked.
+    return analyzeEmail(message.text.slice(0, MAX_INPUT_CHARS + 1), { scorer, brandDomains });
   },
 
   async "get-result"(message) {

@@ -70,6 +70,18 @@ BRAND_DOMAINS = {
 }
 
 
+def _brand_in_name(brand: str, name_lower: str) -> bool:
+    """Is the brand in the sender's display name?
+
+    Long brands match anywhere ('PayPalSupport', 'GoogleSecurity' are impersonations). Short ones
+    (five letters or fewer: 'irs', 'chase', 'apple') must be a whole word, or 'First Service Team'
+    would count as the IRS, 'Purchase Desk' as Chase and 'Pineapple Records' as Apple.
+    """
+    if len(brand) > 5:
+        return brand in name_lower
+    return re.search(rf"(?<![a-z0-9]){re.escape(brand)}(?![a-z0-9])", name_lower) is not None
+
+
 def extract_urls(text: str) -> list:
     return list(dict.fromkeys(URL_PATTERN.findall(text or "")))
 
@@ -261,7 +273,7 @@ def analyze_email(raw_email: str) -> dict:
 
     from_name_lower = from_name.lower()
     for brand, official_domains in BRAND_DOMAINS.items():
-        if brand in from_name_lower and from_domain:
+        if _brand_in_name(brand, from_name_lower) and from_domain:
             if not any(from_domain == d or from_domain.endswith("." + d) for d in official_domains):
                 reasons.append(
                     f"Sender name mentions '{brand.title()}' but the address domain is "

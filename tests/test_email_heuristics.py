@@ -271,3 +271,15 @@ def test_normal_email_has_no_link_cap_warning():
     result = predict_email("From: a@b.com\nSubject: hi\n\nSee http://example.com/a and http://example.org/b")
     assert len(result["links"]) == 2
     assert not any("Unusually many" in reason for reason in result["reasons"])
+
+
+@pytest.mark.parametrize("name", ["First Service Team", "Purchase Desk", "Pineapple Records", "Snapple Fans"])
+def test_short_brand_names_inside_other_words_are_not_impersonation(name):
+    result = analyze_email(f"From: {name} <hello@desk.example>\nSubject: Hi\n\nHello.")
+    assert not any("Sender name mentions" in reason for reason in result["reasons"])
+
+
+@pytest.mark.parametrize("name", ["IRS Refunds", "Chase Bank", "Apple Support", "PayPal-Support", "PayPalSupport", "GoogleSecurity"])
+def test_brand_names_in_a_sender_name_are_still_flagged_when_the_domain_is_unrelated(name):
+    result = analyze_email(f"From: {name} <hello@desk.example>\nSubject: Hi\n\nHello.")
+    assert any("Sender name mentions" in reason for reason in result["reasons"])

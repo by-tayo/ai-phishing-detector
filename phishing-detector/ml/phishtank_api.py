@@ -12,8 +12,15 @@ _refresh_lock = threading.Lock()
 
 
 def _normalize_url(url: str) -> str:
-    """Strip fragments and trailing slashes so equivalent URLs compare equal."""
-    parts = urlsplit(url.strip())
+    """Strip fragments and trailing slashes so equivalent URLs compare equal.
+
+    A string urlsplit cannot parse (such as 'http://[abc') is compared as typed, so one odd line in the
+    feed cannot break the refresh and one odd request cannot cause a server error.
+    """
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return url.strip()
     path = parts.path.rstrip("/")
     return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
 

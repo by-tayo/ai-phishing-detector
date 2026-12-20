@@ -2,7 +2,6 @@ from transformers import (
     AutoModelForSequenceClassification,
     TrainingArguments,
     Trainer,
-    AutoTokenizer
 )
 from tokenize_data import load_and_tokenize
 import numpy as np

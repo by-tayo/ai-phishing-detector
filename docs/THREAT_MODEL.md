@@ -170,7 +170,7 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01 and PS-06 are **fixed** (each with regression tests); all other findings are **open**.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-06 and PS-13 are **fixed** (each with regression tests); all other findings are **open**.
 
 ### PS-01: Shared hosting counts as one site (Medium, fixed)
 
@@ -270,6 +270,15 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 * **Partly addressed on the device:** the extension's "Check an email" combines evidence so that sender and wording checks can flag an email with no links. On the same 56 hand-written emails, with the extension's cut-off of 35, removing every link still left 5 of 13 caught emails flagged, a trusted redirect 11 of 13, shared hosting 11 of 13 and the four-edit combination 11 of 13 (`extension/README.md`). That is a rough comparison: the edits are random, the cut-off differs and the set is tiny. The API's verdict is unchanged.
 * **Fix for the API:** unwrap known redirectors (such as `google.com/url?q=`) and score the inner link, give the sender and authentication checks more weight when an email has no links, and grow the test set with real mail before tuning any weights. Re-run the harness after each change.
 
+### PS-13: A malformed URL caused a server error in `/check-live` (Low, fixed)
+
+`ml/phishtank_api.py` normalised URLs with `urlsplit`, which raises `ValueError` on input such as `http://[abc`.
+
+* **Effect:** `POST /check-live` with that text returned HTTP 500 instead of an answer. The same call also ran on every line of the OpenPhish feed, so one malformed line in the feed would have made every live check fail until the feed changed.
+* **Verified by:** sending about 20 odd URLs and emails to `/predict`, `/check-live` and `/predict/email` with the real app. Only `/check-live` with `http://[abc` and `http://[::1` returned 500.
+* **Status: fixed on this branch.** A URL that cannot be parsed is compared as typed. Regression tests cover the endpoint, the cache and a malformed feed line.
+* **Not covered:** the fuzz run was a few dozen inputs, not a fuzzer.
+
 ## 7. Security requirements the code meets today
 
 * Request only the permissions the features need (`storage`, `activeTab`).
@@ -291,7 +300,7 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
 | Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
 | On-device email check: header, encoding and multipart parsing, wording evasions, forged-pass headers, crafted input for slowness | `extension/test/emailcheck.test.mjs` |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 195 tests in total) |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 208 tests in total) |
 
 **Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
 
@@ -306,6 +315,6 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 ## 10. Suggested order of fixes
 
 1. ~~PS-01~~ (fixed) and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
-2. ~~PS-06~~ (fixed).
+2. ~~PS-06~~ (fixed) and ~~PS-13~~ (fixed).
 3. PS-03 and PS-04: small hardening changes.
 4. PS-07 and PS-08: needed before any real deployment.

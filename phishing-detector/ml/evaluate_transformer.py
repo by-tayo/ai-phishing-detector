@@ -7,7 +7,6 @@ from sklearn.metrics import classification_report, confusion_matrix
 import seaborn as sns
 import matplotlib.pyplot as plt
 import pandas as pd
-import numpy as np
 
 MODEL_DIR = "ml/models/phishing-bert"
 
