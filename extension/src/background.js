@@ -3,6 +3,7 @@ import { analyzeSnapshot, sanitizeSnapshot } from "./pagesignals.js";
 import { combine } from "./scoring.js";
 import { analyzeEmail, MAX_INPUT_CHARS } from "./emailcheck.js";
 import { createScorer } from "./scorer.js";
+import { createWindowLimiter } from "./throttle.js";
 
 const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a" };
 const MAX_URL_LENGTH = 2048;
@@ -27,6 +28,12 @@ async function loadResult(tabId) {
   if (sessionStore) return (await sessionStore.get(`tab:${tabId}`))[`tab:${tabId}`];
   return memory.get(tabId);
 }
+
+// One tab can only ask for so much work. A page can fire events and DOM changes as fast as it likes, so the
+// limit lives here in the worker, where the page cannot reach it. (The worker restarts now and then,
+// which resets these counts; that only loosens the limit briefly.)
+const scoreUrlLimit = createWindowLimiter({ max: 30, windowMs: 10_000 });
+const pageLimit = createWindowLimiter({ max: 12, windowMs: 10_000 });
 
 function isWebUrl(url) {
   return typeof url === "string" && url.length <= MAX_URL_LENGTH && /^https?:\/\//i.test(url);
@@ -54,14 +61,16 @@ const handlers = {
   async page(message, sender) {
     const url = sender.tab?.url ?? sender.url;
     if (!isWebUrl(url) || sender.tab?.id === undefined) return null;
+    if (!pageLimit.allow(sender.tab.id)) return null;
     const result = await evaluate(url, sanitizeSnapshot(message.snapshot, url));
     await saveResult(sender.tab.id, result);
     await showBadge(sender.tab.id, result);
     return { level: result.level };
   },
 
-  async "score-url"(message) {
+  async "score-url"(message, sender) {
     if (!isWebUrl(message.url)) return null;
+    if (sender.tab?.id !== undefined && !scoreUrlLimit.allow(sender.tab.id)) return null;
     const { score, level, reasons } = await evaluate(message.url, null);
     return { score, level, reasons };
   },
@@ -74,7 +83,12 @@ const handlers = {
     return analyzeEmail(message.text.slice(0, MAX_INPUT_CHARS + 1), { scorer, brandDomains });
   },
 
-  async "get-result"(message) {
+  // Only the popup may read a tab's result. A content script runs inside a web page, and its sender.url is
+  // that page's address, so it is refused: otherwise a compromised content script could read or overwrite
+  // another tab's result. (Same check as check-email.)
+  async "get-result"(message, sender) {
+    if (sender.url !== api.runtime.getURL("popup/popup.html")) return null;
+    if (!Number.isInteger(message.tabId) || typeof message.url !== "string") return null;
     const stored = await loadResult(message.tabId);
     if (stored && stored.url === message.url) return stored;
     if (!isWebUrl(message.url)) return null;
@@ -95,6 +109,8 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 api.tabs.onRemoved.addListener((tabId) => {
+  scoreUrlLimit.forget(tabId);
+  pageLimit.forget(tabId);
   if (sessionStore) sessionStore.remove(`tab:${tabId}`);
   else memory.delete(tabId);
 });

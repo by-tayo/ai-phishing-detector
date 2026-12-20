@@ -80,9 +80,9 @@ The extension never contacts the backend. It scores everything on-device, and it
 | | Threat | Control | Gap |
 |---|---|---|---|
 | S | Page fakes the extension's UI | Badge lives in a closed shadow root with `pointer-events: none` | PS-05 |
-| T | Page changes the DOM to alter what is scanned | Snapshot is data only; `form.action` is read from the attribute so `<input name="action">` can't override it | PS-02 |
+| T | Page changes the DOM to alter what is scanned | Snapshot is data only; `form.action` is read from the attribute so `<input name="action">` can't override it; re-checks are limited by time, not by a fixed count, and a real password-form submit always sends a snapshot | PS-02 (fixed) |
 | I | Page reads the verdict | Result is shown in a closed shadow root and sent back only to the content script's isolated world | |
-| D | Page floods the extension with events | Snapshot sends capped at 5 | PS-03 |
+| D | Page floods the extension with events | One snapshot per 1.5 s at most, 60 per page, and the worker allows 12 per tab per 10 s; hover events the page made up are ignored | PS-03 (fixed) |
 | E | Page runs code in the extension | No `innerHTML`, `eval`, `new Function` or `document.write` anywhere in `src/`, `popup/`, `options/` or `email/` (searched); all text is set with `textContent` | |
 
 ### 4.2 Background worker and messaging
@@ -94,8 +94,8 @@ The extension never contacts the backend. It scores everything on-device, and it
 | T | Prototype tricks via `message.type` | Handlers are looked up with `Object.hasOwn` | |
 | T | A web page or another extension script asks the worker to analyse text (`check-email`) | The handler runs only for messages from the extension's own `email/email.html`, requires a string and clips it to 200,000 characters | |
 | D | A crafted email makes the email check slow | Anchors and tags are found with single-pass scanners, links scored are capped at 200, and tests time crafted inputs (nested `<a`, `<<<<`, repeated `http://`) | Not tested at scale in a real browser |
-| I | One tab reads or overwrites another tab's result | | PS-04 |
-| D | Many `score-url` messages | Input length capped at 2,048; no rate limit | PS-03 |
+| I | One tab reads or overwrites another tab's result | `get-result` answers only the popup page | PS-04 (fixed) |
+| D | Many `score-url` messages | Input length capped at 2,048; at most 30 per tab per 10 s | PS-03 (fixed) |
 | E | Remote code | None: no remote scripts, no network, Manifest V3 default content security policy | |
 
 ### 4.3 Popup, options and storage
@@ -151,9 +151,9 @@ None. The unused Terraform configuration was removed (see PS-07), and nothing in
 | # | Attacker goal | Technique | Outcome today |
 |---|---|---|---|
 | A1 | Get a phishing login page rated safe | Host it on a shared host such as `blogspot.com`, and post credentials to a second blog on the same host | Was not flagged; now flagged as a cross-site password form (PS-01, fixed) |
-| A2 | Hide the real login form | Spend the extension's page re-checks with decoy form changes, then add the real form | Likely **not re-checked** (PS-02) |
+| A2 | Hide the real login form | Spend the extension's page re-checks with decoy form changes, then add the real form | Re-checked: the page is looked at again after each change, at most once per 1.5 s, and on every real password-form submit (PS-02, fixed) |
 | A3 | Look verified | Draw a green "Risk 2/100" tooltip next to a malicious link | Possible; advisory tool only (PS-05) |
-| A4 | Slow the extension | Fire synthetic mouse events across thousands of links | Extension scores each one (PS-03) |
+| A4 | Slow the extension | Fire synthetic mouse events across thousands of links | Synthetic events are ignored; real hovers are limited to 30 per tab per 10 s (PS-03, fixed) |
 | A5 | Take down the API | Send crafted 50 KB emails within the rate limit | Was about 2 seconds of CPU per request; now milliseconds (PS-06, fixed) |
 | A6 | Read the user's data from the extension | Page script tries to call the extension or read its UI | Blocked by the isolated world and closed shadow root |
 | A7 | Run code through the extension's UI | Put markup in a page title or brand name | Blocked: only `textContent` is used |
@@ -164,7 +164,7 @@ None. The unused Terraform configuration was removed (see PS-07), and nothing in
 
 ## 6. Findings register
 
-Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-06 and PS-13 are **fixed** (each with regression tests) and PS-07 is **resolved by removal**; PS-05 is accepted, PS-10 is informational and all other findings are **open**.
+Severity: **High** is exploitable with large impact, **Medium** is exploitable with limited impact or hard to trigger, **Low** needs unusual conditions or has small impact, **Info** is accepted by design. Status as of 2026-12-19: PS-01, PS-02, PS-03, PS-04, PS-06 and PS-13 are **fixed** and PS-07 is **resolved by removal**; PS-05 is accepted, PS-10 is informational and all other findings are **open**.
 
 ### PS-01: Shared hosting counts as one site (Medium, fixed)
 
@@ -176,28 +176,32 @@ The extension uses only the ICANN part of the public suffix list, so `evil-one.b
 * **Status: fixed in PR #27.** A new `siteKey()` uses the full list (`model/psl_private.json`) for the allowlist and the cross-site password form, redirect and hidden-frame checks. The model's own features keep the ICANN-only split they were trained on, so the parity tests are unchanged. Tests cover `blogspot.com`, `github.io`, `vercel.app`, `netlify.app` and `myshopify.com` (they fail without the fix), plus a Python-generated fixture of about 800 URLs that the JavaScript split must match.
 * **Remaining note:** allowlist entries saved by older versions for a whole shared host no longer match any page, so they fail toward showing a warning.
 
-### PS-02: Page re-check limit can be used up (Medium)
+### PS-02: Page re-check limit can be used up (Medium, fixed)
 
-`content.js` sends at most 5 snapshots per page (`MAX_SENDS`). Late login forms trigger a re-send only while that budget lasts, and the newest snapshot replaces the old result.
+`content.js` used to send at most 5 snapshots per page (`MAX_SENDS`). Late login forms triggered a re-send only while that budget lasted, and the newest snapshot replaced the old result.
 
-* **Effect:** a page can trigger four cheap DOM changes with a decoy password field, then add its real form. No further scan happens.
-* **Verified by:** code review. I have not demonstrated it in a browser.
-* **Fix:** throttle by time (one snapshot per interval, with a higher overall cap) instead of a fixed count, and send a snapshot when a password form is submitted.
+* **Effect:** a page could trigger a few cheap DOM changes with a decoy password field, then add its real form that posts to another site. No further scan happened.
+* **Verified by:** a real-Chrome test (`extension/scripts/browser_check.py`): a decoy field, six quiet DOM changes, then a form posting to another site at 7.5 s. On the old code the final result had no cross-site reason; on the new code it does.
+* **Status: fixed.** Snapshots are limited by time (at most one per 1.5 s, 60 per page; one waiting send at a time, which reads the page when it fires), and a real password-form submit always sends one. The worker also limits `page` messages to 12 per tab per 10 s.
+* **Not covered:** the submit handler has no automated test. A page that never stops changing hits the 60-snapshot cap.
 
-### PS-03: Synthetic events and unthrottled messages (Low)
+### PS-03: Synthetic events and unthrottled messages (Low, fixed)
 
-The hover handler does not check `event.isTrusted`, the per-page result cache has no size limit, and `score-url` has no rate limit.
+The hover handler did not check `event.isTrusted`, the per-page result cache had no size limit, and `score-url` had no rate limit.
 
-* **Effect:** a page can make the extension score arbitrary numbers of URLs, wasting CPU and memory. It cannot read the results.
-* **Verified by:** code review.
-* **Fix:** ignore events where `isTrusted` is false, cap the cache, and throttle `score-url` per tab.
+* **Effect:** a page could make the extension score arbitrary numbers of URLs, wasting CPU and memory. It cannot read the results.
+* **Verified by:** a real-Chrome test: a `mouseover` event dispatched by page script showed a badge on the old code and shows none now; a real hover still shows it.
+* **Status: fixed.** Untrusted events are ignored, the cache holds at most 500 links (a result of "not scored" is not remembered), and the worker allows 30 `score-url` messages per tab per 10 s (`extension/src/throttle.js`, 6 unit tests).
+* **Not covered:** the cache cap has no test. The limits reset when the browser restarts the worker.
 
-### PS-04: `get-result` accepts any tab id from any extension context (Low)
+### PS-04: `get-result` accepts any tab id from any extension context (Low, fixed)
 
-The handler trusts `message.tabId` and `message.url`. Content scripts pass the `sender.id` check, so a compromised content script could read or overwrite another tab's stored result.
+The handler trusted `message.tabId` and `message.url`. Content scripts pass the `sender.id` check, so a compromised content script could read or overwrite another tab's stored result.
 
 * **Verified by:** code review. This needs a content-script compromise first.
-* **Fix:** accept `get-result` only from extension pages (no `sender.tab`), and derive the tab from the sender where possible.
+* **Status: fixed.** `get-result` answers only when `sender.url` is the popup page (the same rule as `check-email`), and the tab id and URL must be an integer and a string. The real-Chrome test confirms the popup is still answered.
+* **Not covered:** that a content script is refused has no automated test, because the handler lives in the worker file; it rests on the code review.
+* **Note:** the first version of this fix checked for `sender.tab`, which also refused a popup page opened in a tab. Using the popup's own address is stricter and works in both cases.
 
 ### PS-05: Look-alike badge (Low, accepted)
 
@@ -294,13 +298,15 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
 | Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
 | On-device email check: header, encoding and multipart parsing, wording evasions, forged-pass headers, crafted input for slowness | `extension/test/emailcheck.test.mjs` |
+| Per-tab request limiter used by the worker | `extension/test/throttle.test.mjs` |
+| Real Chrome: late login form, made-up versus real hover, popup reading a result, "Trust this site" | `extension/scripts/browser_check.py` (run by hand, not in CI) |
 | API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 207 tests in total) |
 
-**Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
+**Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). **Real-browser script (Chrome, 2026-12-19):** `browser_check.py` loads the built extension in headless Chrome and checks PS-02 and PS-03 (it fails on the old content script and passes on the new one), the hover badge, the popup reading a result and "Trust this site". It needs Chrome and Playwright, so it is not part of CI. **Firefox:** the build passes `web-ext lint` with no errors or warnings; the extension has not been run in Firefox. **Not tested:** adversarial or fuzzed inputs beyond the unit tests, a compromised content script, and load behavior of the API. PS-01 and PS-06 have regression tests.
 
 ## 9. Not assessed
 
-* A browser-level test of the extension on real pages.
+* A browser-level test of the extension on real, live websites (only local test pages were used).
 * Regex behavior in the rest of the email code beyond the patterns fixed in PS-06.
 * The Dash dashboard's own request handling.
 * The correctness of the bundled public suffix list and known-sites list against current upstream versions.
@@ -308,7 +314,7 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 
 ## 10. Suggested order of fixes
 
-1. ~~PS-01~~ (fixed) and PS-02: they let a phishing page avoid detection, which is the product's core purpose.
+1. ~~PS-01~~ (fixed) and ~~PS-02~~ (fixed): they let a phishing page avoid detection, which is the product's core purpose.
 2. ~~PS-06~~ (fixed) and ~~PS-13~~ (fixed).
-3. PS-03 and PS-04: small hardening changes.
+3. ~~PS-03~~ and ~~PS-04~~ (fixed): small hardening changes.
 4. ~~PS-07~~ (resolved by removal) and PS-08: PS-08 is needed before any real deployment.

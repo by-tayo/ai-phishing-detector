@@ -85,4 +85,4 @@ On the same 56 hand-written emails it flags 13 of 18 phishing emails at "suspici
 * Only runs on http and https pages; no tooltips inside cross-origin iframes.
 * Page checks are simple heuristics and will miss pages that hide their login form until after load or inside shadow DOM or canvas.
 * The model sees URL text only, so a clean-looking URL on an attacker's own domain can pass.
-* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). Not yet checked: the hover badge, what "Trust this site" does, and Firefox.
+* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). A scripted real-Chrome check (`extension/scripts/browser_check.py`, run by hand) later covered the hover badge, a late login form, the popup and "Trust this site" on local test pages. Firefox: the build passes `web-ext lint`, but it has not been run in Firefox.
