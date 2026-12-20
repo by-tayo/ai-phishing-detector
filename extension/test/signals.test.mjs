@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { analyzeSnapshot } from "../src/pagesignals.js";
-import { combine, levelFor } from "../src/scoring.js";
+import { combine, levelFor, NO_SPECIFIC_REASON } from "../src/scoring.js";
 import { createScorer } from "../src/scorer.js";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -195,4 +195,18 @@ test("ordinary sites still group by registered domain", () => {
   assert.equal(scorer.siteKey("https://www.example.org/a"), "example.org");
   assert.equal(scorer.siteKey("https://auth.example.co.uk/a"), "example.co.uk");
   assert.equal(scorer.siteKey("http://192.168.1.1/login"), "192.168.1.1");
+});
+
+test("combine: a high score with no reason says so instead of leaving the reason list empty", () => {
+  const result = combine({ probability: 0.85, known: false, reasons: [] }, []);
+  assert.equal(result.score, 85);
+  assert.equal(result.level, "dangerous");
+  assert.deepEqual(result.reasons, [NO_SPECIFIC_REASON]);
+});
+
+test("combine: the no-reason line is not added when a reason exists or the score is low", () => {
+  assert.deepEqual(combine({ probability: 0.85, known: false, reasons: ["Uses a raw IP address instead of a domain name"] }, []).reasons,
+    ["Uses a raw IP address instead of a domain name"]);
+  assert.deepEqual(combine({ probability: 0.2, known: false, reasons: [] }, []).reasons, []);
+  assert.deepEqual(combine({ probability: 0.2, known: false, reasons: [] }, [{ points: 50, reason: "Page reason" }]).reasons, ["Page reason"]);
 });

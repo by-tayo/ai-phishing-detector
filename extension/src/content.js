@@ -4,8 +4,16 @@
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
   const defaults = { pageAnalysis: true, hoverBadges: true };
-  const MAX_SENDS = 5;
+  // Snapshots are limited by time, not by a fixed count: a fixed count can be used up by a few cheap DOM
+  // changes, after which a late login form would never be looked at. With a minimum gap between sends, the
+  // latest state of the page is always sent soon after it settles. MAX_SENDS only stops a page that never
+  // stops changing; the worker applies its own, stricter limit as well.
+  const MIN_GAP_MS = 1500;
+  const MAX_SENDS = 60;
+  const MAX_CACHED_LINKS = 500;
   let sends = 0;
+  let lastSend = 0;
+  let pending = null;
 
   function isHidden(el) {
     const style = getComputedStyle(el);
@@ -47,10 +55,35 @@
     };
   }
 
-  function send() {
+  function sendNow() {
     if (sends >= MAX_SENDS) return;
     sends += 1;
+    lastSend = Date.now();
     api.runtime.sendMessage({ type: "page", snapshot: snapshot() }).catch(() => {});
+  }
+
+  // Send now if the last send was long enough ago, otherwise once the gap has passed. At most one send is
+  // waiting at a time, and it reads the page when it fires, so it always sees the newest state.
+  function send() {
+    const wait = lastSend + MIN_GAP_MS - Date.now();
+    if (wait <= 0) {
+      sendNow();
+    } else if (!pending) {
+      pending = setTimeout(() => {
+        pending = null;
+        sendNow();
+      }, wait);
+    }
+  }
+
+  // A password form being submitted is the moment that matters most: send what it is about to post to,
+  // whatever the page did before. Only real submissions count (a page script can fake the event).
+  function watchSubmits() {
+    document.addEventListener("submit", (event) => {
+      if (!event.isTrusted) return;
+      const form = event.target;
+      if (form instanceof HTMLFormElement && form.querySelector('input[type="password"]')) sendNow();
+    }, { capture: true, passive: true });
   }
 
   function watchForLateLoginForms() {
@@ -91,7 +124,7 @@
     document.addEventListener("mouseover", (event) => {
       const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
       clearTimeout(timer);
-      if (!link || !/^https?:$/.test(link.protocol)) {
+      if (!event.isTrusted || !link || !/^https?:$/.test(link.protocol)) {
         current = null;
         host.style.display = "none";
         return;
@@ -99,7 +132,12 @@
       current = link;
       timer = setTimeout(async () => {
         const href = link.href;
-        if (!cache.has(href)) cache.set(href, await api.runtime.sendMessage({ type: "score-url", url: href }).catch(() => null));
+        if (!cache.has(href)) {
+          const result = await api.runtime.sendMessage({ type: "score-url", url: href }).catch(() => null);
+          if (!result) return; // not scored (too many requests, or an error): ask again next time instead of remembering "nothing"
+          if (cache.size >= MAX_CACHED_LINKS) cache.delete(cache.keys().next().value);
+          cache.set(href, result);
+        }
         show(link, cache.get(href));
       }, 250);
     }, { passive: true });
@@ -111,6 +149,7 @@
     if (settings.pageAnalysis) {
       send();
       watchForLateLoginForms();
+      watchSubmits();
     } else {
       api.runtime.sendMessage({ type: "page", snapshot: {} }).catch(() => {});
     }

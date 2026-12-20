@@ -10,6 +10,12 @@ export const THRESHOLDS = { suspicious: 35, dangerous: 70 };
 // count for less.
 export const KNOWN_SITE_PAGE_WEIGHT = 0.3;
 
+// Shown when the score is high but nothing specific explains it. A high URL-model score with no reason is
+// usually the shape of the link (long, random-looking parts), which also describes some legitimate links,
+// such as the tracking links in newsletters, so the wording says that it can be a false alarm.
+export const NO_SPECIFIC_REASON =
+  "Flagged by the URL model from the link's overall pattern; nothing specific found, so this can be a false alarm";
+
 export function levelFor(score) {
   if (score >= THRESHOLDS.dangerous) return "dangerous";
   if (score >= THRESHOLDS.suspicious) return "suspicious";
@@ -31,12 +37,14 @@ export function combine(url, signals = []) {
   const score = Math.round(risk * 100);
 
   const pageReasons = [...signals].sort((a, b) => b.points - a.points).map((s) => s.reason);
+  const reasons = [...url.reasons, ...pageReasons];
+  if (score >= THRESHOLDS.suspicious && reasons.length === 0) reasons.push(NO_SPECIFIC_REASON);
   return {
     score,
     level: levelFor(score),
     urlScore: Math.round(url.probability * 100),
     pageScore: Math.round(pagePoints),
     known: url.known,
-    reasons: [...url.reasons, ...pageReasons],
+    reasons,
   };
 }
