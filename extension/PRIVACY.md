@@ -18,7 +18,7 @@ This is analysed on your device by a model and rules that ship inside the extens
 
 ## What it stores
 
-* **Settings and your trusted-sites list**, in the browser's extension storage. If you use browser sync (for example Firefox Sync), your browser may sync these between your devices under your own account. PhishSeeker never receives them.
+* **Settings and your trusted-sites list**, in the browser's extension storage. If you use browser sync (Chrome sync), your browser may sync these between your devices under your own account. PhishSeeker never receives them.
 * **The latest result for each open tab** (URL, score and reasons), in memory for the session only. It is discarded when the tab closes or the browser quits.
 * **Download warnings:** for up to 10 risky downloads, the file name, the host it came from, the score and the reasons, in memory for the session only. The full link and the file are not stored. They are discarded when you press Dismiss or the browser quits.
 

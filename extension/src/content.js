@@ -2,7 +2,7 @@
 // the page and sends plain data to the background worker, which does the
 // analysis; it never evaluates anything the page provides.
 (() => {
-  const api = globalThis.browser ?? globalThis.chrome;
+  const api = globalThis.chrome;
   const defaults = { pageAnalysis: true, hoverBadges: true };
   // Snapshots are limited by time, not by a fixed count: a fixed count can be used up by a few cheap DOM
   // changes, after which a late login form would never be looked at. With a minimum gap between sends, the

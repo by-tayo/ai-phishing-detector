@@ -21,31 +21,19 @@ The URL risk is the model's probability (0 for well-known Tranco sites). The pag
 
 ```bash
 cd extension
-npm run build        # writes dist/chrome and dist/firefox
+npm run build        # writes dist/chrome
 npm test             # model parity + page-signal tests
 ```
 
-* **Chrome / Edge / Brave:** open `chrome://extensions`, enable Developer mode, **Load unpacked**, choose `extension/dist/chrome`.
-* **Firefox:** open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on**, choose `extension/dist/firefox/manifest.json`.
+* Open `chrome://extensions`, enable Developer mode, **Load unpacked**, choose `extension/dist/chrome`.
 
-## Publish to Firefox Add-ons
+## Publishing
 
-```bash
-cd extension
-npm run build
-npx web-ext lint --source-dir dist/firefox      # Mozilla's validator; currently 0 errors, 0 warnings
-npx web-ext build --source-dir dist/firefox --artifacts-dir dist/packages --overwrite-dest
-```
+The build is for Chrome (and Chromium browsers such as Edge and Brave). It has not been submitted to the Chrome Web Store, which needs a developer account and a public link to the privacy policy (`PRIVACY.md`). Notes for the listing:
 
-Upload `dist/packages/phishseeker-0.1.0.zip` at https://addons.mozilla.org/developers/. Notes for the listing:
-
-* **Add-on ID:** `phishseeker@by-tayo.github.io` (set in `scripts/build.mjs`). It can't be changed after the first upload, so change it first if you want a different one.
-* **Data collection:** declared as "none" in the manifest. The privacy policy is in `PRIVACY.md`; host it somewhere public (for example the repo's GitHub Pages) and paste the link or text into the listing.
-* **Source code:** the extension has no build or minification step, so the uploaded files are the source. `model/*.json` are generated data files; reviewers can regenerate them with `phishing-detector/ml/export_js_model.py` as described below.
-* **Reviewer notes:** the content script runs on all http/https pages because the page checks need the DOM; it sends data only to the extension's own background script.
+* **Source code:** the extension has no build or minification step beyond copying files, so the uploaded files are the source. `model/*.json` are generated data files that `phishing-detector/ml/export_js_model.py` regenerates, as described below.
+* **Reviewer notes:** the content script runs on all http/https pages because the page checks need the DOM; it sends data only to the extension's own background script. The `downloads` permission is used only to read a download's name, type and link for the warning; nothing is cancelled, opened or deleted.
 * Bump `version` in `manifest.base.json` for every upload.
-
-The Chrome build (`dist/chrome`) is not yet validated against the Chrome Web Store; it needs a developer account and a privacy-policy URL.
 
 ## How it is tested
 
@@ -89,4 +77,4 @@ On the same 56 hand-written emails it flags 13 of 18 phishing emails at "suspici
 * Page checks are simple heuristics and will miss pages that hide their login form until after load or inside shadow DOM or canvas.
 * The model sees URL text only, so a clean-looking URL on an attacker's own domain can pass.
 * Long links with random-looking parts, such as the tracking links in newsletters (unsubscribe links, for example), can score high even though they are legitimate. When a high score has no specific reason behind it, the popup says so and that it can be a false alarm. Measured on the held-out URLs, requiring a second signal before "Likely phishing" would have softened about 23 real phishing links for each false alarm it fixed, so the verdict was not changed; adding such links as legitimate examples is planned for the next retraining.
-* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). A scripted real-Chrome check (`extension/scripts/browser_check.py`, run by hand) later covered the hover badge, a late login form, the popup, "Trust this site" and the download warnings on local test pages. Firefox: the build passes `web-ext lint`, but it has not been run in Firefox.
+* Tried in Chrome by the author on 2026-12-19: the toolbar badge and popup on a normal site (32, safe) and on a local test page (97, likely phishing, with the password-form and scare-wording reasons). A scripted real-Chrome check (`extension/scripts/browser_check.py`, run by hand) later covered the hover badge, a late login form, the popup, "Trust this site" and the download warnings on local test pages.

@@ -12,7 +12,7 @@ The pipeline:
 * Runs rule-based **email header and content heuristics** (sender/reply-to mismatches, brand impersonation, urgency language, mismatched links, IP-based links, failed SPF/DKIM/DMARC) and scores every link in the email with the URL model.
 * Explains every verdict with **plain-English reasons**.
 * Exposes predictions via a **FastAPI REST API** and an interactive **Plotly Dash dashboard** with URL and Email scanner tabs.
-* Ships **PhishSeeker**, a Firefox/Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
+* Ships **PhishSeeker**, a Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
 
 What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](docs/SCOPE.md).
 
@@ -101,7 +101,7 @@ ai-phishing-detector/
 │   ├── popup/, options/                 # Extension UI
 │   ├── model/                           # Model, suffix list and known sites exported for JavaScript (generated)
 │   ├── test/                            # JS tests, including the Python-vs-JavaScript parity fixture
-│   ├── scripts/                         # Chrome/Firefox build, icon generation, and a real-Chrome check (browser_check.py)
+│   ├── scripts/                         # Chrome build, icon generation, and a real-Chrome check (browser_check.py)
 │   └── PRIVACY.md
 ├── tests/                               # pytest suite (API, model regressions, heuristics, rate limiter)
 ├── docs/                                # Threat model, scope, and evasion results
@@ -349,7 +349,7 @@ The **How it works** section reads `ml/model_metrics.json`, so the numbers on th
 
 ## 🧩 Browser Extension (PhishSeeker)
 
-PhishSeeker (`extension/`) brings the detector into Firefox and Chrome. It scores links and pages **on the device**: the URL model is ported to JavaScript, so no URL or page content is sent anywhere and the extension makes no network requests.
+PhishSeeker (`extension/`) brings the detector into Chrome. It scores links and pages **on the device**: the URL model is ported to JavaScript, so no URL or page content is sent anywhere and the extension makes no network requests.
 
 * **Toolbar badge and popup:** a 0-100 risk score for the current page, a level (safe / suspicious / likely phishing) and the reasons.
 * **Hover badge:** shows the risk of a link's destination before you click it.
@@ -496,7 +496,7 @@ Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and 
 * **Joblib**: model serialization
 * **Requests**: OpenPhish lookups
 * **Docker, GitHub Actions, Dependabot**: container, CI and dependency updates
-* **WebExtensions (Manifest V3), Node.js test runner, web-ext**: the PhishSeeker browser extension and its tests and lint
+* **Chrome extension (Manifest V3), Node.js test runner**: the PhishSeeker browser extension and its tests
 * **GitHub Codespaces, Cursor IDE, WSL (Ubuntu)**: development environments
 
 ---
@@ -542,7 +542,7 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * Add domain age and TLS certificate signals, and learn the extension's page-check weights from labeled pages instead of setting them by hand.
 * Collect real modern legitimate email (with its headers) to retrain the text model and to tune the email weights on a larger set than the 56 hand-written emails.
 * Add phrase and pattern checks for scams with no links (gift cards, advance fees), tested on a separate set.
-* Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Firefox and Chrome stores.
+* Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Chrome Web Store.
 * Host the API and log prediction history in a database to build a scan dashboard (a deployment plan would need its own security review first).
 * Pin dependencies with hashes, and verify a checksum for the `.pkl` model files at load time (loading a pickle runs code).
 
