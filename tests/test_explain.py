@@ -254,3 +254,18 @@ def test_provider_error_text_is_kept_but_shortened():
     with pytest.raises(explain.ExplainProviderError) as info:
         explain.GeminiClient("k", "gemini-test-1", session=FakeSession(status=400, payload=payload)).generate("s", "u")
     assert "HTTP 400" in str(info.value) and len(str(info.value)) < 260
+
+
+def test_a_timeout_is_reported_as_a_timeout():
+    session = FakeSession(raises=explain.requests.Timeout())
+    with pytest.raises(explain.ExplainProviderError) as info:
+        explain.GeminiClient("k", "gemini-test-1", session=session).generate("s", "u")
+    assert "did not answer" in str(info.value)
+
+
+def test_the_rejection_names_the_matched_word_but_nothing_else_from_the_reply(caplog):
+    reply = json.dumps({"summary": "The sender looks legitimate. PRIVATE-MARKER-9", "reasons": ["a"]})
+    with caplog.at_level("WARNING", logger="explain"):
+        explain.explain(FakeClient(reply=reply), PHISHING_EMAIL, True, 0.9, ["r"])
+    assert "matched: 'legitimate'" in caplog.text
+    assert "PRIVATE-MARKER-9" not in caplog.text

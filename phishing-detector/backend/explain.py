@@ -143,8 +143,10 @@ def validate_output(raw: str, source_text: str, is_phishing: bool) -> dict:
         for domain in _DOMAIN_LIKE.findall(text):
             if domain.lower() not in lowered_source:
                 raise ExplanationRejected("domain that is not in the email")
-        if is_phishing and _SAYS_SAFE.search(text):
-            raise ExplanationRejected("says a phishing email is safe")
+        safe_claim = _SAYS_SAFE.search(text) if is_phishing else None
+        if safe_claim:
+            # The matched word comes from a fixed list, so naming it in the log leaks nothing from the email.
+            raise ExplanationRejected(f"says a phishing email is safe (matched: {safe_claim.group(0).lower()[:30]!r})")
     return {"summary": summary.strip(), "points": [r.strip() for r in reasons]}
 
 
@@ -202,6 +204,8 @@ class GeminiClient:
             return response.json()["candidates"][0]["content"]["parts"][0]["text"]
         except ExplainProviderError:
             raise
+        except requests.Timeout:
+            raise ExplainProviderError(f"provider did not answer within {PROVIDER_TIMEOUT_SECONDS} seconds")
         except (requests.RequestException, KeyError, IndexError, TypeError, ValueError):
             raise ExplainProviderError("provider request failed or returned an unexpected shape")
 
