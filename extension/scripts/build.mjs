@@ -27,7 +27,7 @@ for (const [name, extra] of Object.entries(targets)) {
   const out = join(root, "dist", name);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const dir of ["src", "popup", "options", "model", "icons"]) cpSync(join(root, dir), join(out, dir), { recursive: true });
+  for (const dir of ["src", "popup", "options", "email", "model", "icons"]) cpSync(join(root, dir), join(out, dir), { recursive: true });
   writeFileSync(join(out, "manifest.json"), JSON.stringify({ ...base, ...extra }, null, 2) + "\n");
   console.log(`built dist/${name}`);
 }

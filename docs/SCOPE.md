@@ -10,15 +10,15 @@ This page says what the project covers, what it does not, and where each part st
 |---|---|---|
 | URL model | Scores a URL from its text, after a known-site check | 91.2% accuracy on 2,120 held-out URLs from websites it never saw in training (with the known-site check). Against live OpenPhish feeds it caught 74.7% to 86.7%, depending on the copy of the feed |
 | Email API (`/predict/email`) | Combines link scoring (50%), sender and header checks including SPF, DKIM and DMARC (30%) and a text model (20%) | On 56 hand-written modern emails it caught 12 of 18 phishing emails and flagged 1 of 38 legitimate ones. The set is small |
-| PhishSeeker (Chrome and Firefox) | Scores links and pages on the device with no network requests | 45 automated tests; tried by hand once in Chrome (badge, popup and page checks). Hover badge and Firefox not yet checked |
-| Dashboard | URL and email scanning in a browser (Plotly Dash) | Calls the API's URL and email endpoints |
+| PhishSeeker (Chrome and Firefox) | Scores links and pages on the device with no network requests, and checks a pasted email on the device ("Check an email") | 68 automated tests. Tried by hand once in Chrome (badge, popup, page checks); the email page was run end to end in Chrome. Hover badge and Firefox not yet checked |
+| Dashboard | URL and email scanning in a browser (Plotly Dash), with an optional "Explain in plain words" button | Calls the API's URL, email and explanation endpoints; the explanation helper has automated tests, the Dash page itself does not |
 | Optional explanations (`/explain/email`) | An AI model writes a plain-language explanation; the model is treated as untrusted and the verdict stays rule-based | Off by default. Tried against a real model in a small hand test |
 | Security work | Threat model, fixes, evasion testing for URLs and emails, CI, Docker and tests | 12 findings (PS-01 and PS-06 fixed); evasion results in `docs/EVASION_RESULTS.md` and `docs/EMAIL_EVASION_RESULTS.md` |
 
 ## Out of scope for now
 
 * **Blocking.** PhishSeeker warns; it never blocks a page.
-* **Reading an inbox.** Emails are scanned only when pasted into the dashboard or sent to the API.
+* **Reading an inbox.** Emails are checked only when pasted into the dashboard, the extension's email page or sent to the API. The extension never reads a webmail page.
 * **Hosting and accounts.** The AWS setup is written as Terraform, and nothing in this repository shows it deployed; the scan-history database is planned. There are no user accounts.
 * **Retraining.** The models are not retrained until after 2026-12-31. DistilBERT has not been retrained on the new URL dataset.
 * **Calibrated probabilities.** The extension's score is a risk score, not a percentage chance.
@@ -26,7 +26,7 @@ This page says what the project covers, what it does not, and where each part st
 
 ## Known weak spots
 
-* The email text model is close to a coin flip on modern email, so links and headers carry the verdict. Emails with no links are mostly missed (see PS-12).
+* The email text model is close to a coin flip on modern email, so links and headers carry the verdict. In the API, emails with no links are mostly missed (see PS-12); the extension's on-device check can still flag some of them from the sender and wording.
 * Phishing hosted on free shared hosting or behind a trusted site's redirect is caught less often (PS-11 and PS-12).
 * Six threat-model findings are still open: PS-02, PS-03, PS-04, PS-07, PS-08 and PS-09.
 
@@ -40,5 +40,5 @@ This page says what the project covers, what it does not, and where each part st
 
 * Show the optional explanation in the dashboard.
 * Unwrap known redirects before scoring links, and give the sender and authentication checks more weight when an email has no links.
-* Move some email checks into the extension so they run on the device.
+* Try the extension's email check on real mail (kept out of the repository) and compare it with the API's verdict.
 * Grow the email test set with real mail (kept out of the repository) before changing any weights.

@@ -197,3 +197,17 @@ def test_run_reports_the_average_score_change_when_given_a_score_function():
     assert "-0.600" in ee.format_table(report)
     plain = ee.run(lambda raw: True, seeds, transforms=[("remove_links", ee.remove_links, "d", "trick")])
     assert plain["results"][0]["score_shift"] is None and "Average score change" not in ee.format_table(plain)
+
+
+def test_tricked_emails_lists_only_changed_emails_and_keeps_the_source():
+    rows = ee.tricked_emails([SAMPLE])
+    assert rows, "at least one trick changes the sample email"
+    assert all(set(r) == {"trick", "source", "text"} for r in rows)
+    assert all(r["source"] == SAMPLE and r["text"] != SAMPLE for r in rows)
+    tricks = {r["trick"] for r in rows}
+    assert "remove_links" in tricks
+    assert "drop_reply_to" in tricks  # the sample has a Reply-To header
+
+
+def test_tricked_emails_is_repeatable():
+    assert ee.tricked_emails([SAMPLE]) == ee.tricked_emails([SAMPLE])

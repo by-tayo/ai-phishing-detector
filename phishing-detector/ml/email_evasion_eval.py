@@ -284,17 +284,39 @@ def default_detector():
     return (lambda raw: pe.predict_email(raw)["is_phishing"]), (lambda raw: pe.predict_email(raw)["confidence"])
 
 
+def tricked_emails(seeds: list[str], transforms=TRANSFORMS, rng_seed: int = 7) -> list[dict]:
+    """Every trick applied to every seed it changes, as {"trick", "source", "text"} rows.
+
+    This lets another detector (the browser extension's on-device check) be measured on exactly the
+    same edited emails. The edits are random in places, so they are not the same ones `run` makes,
+    which only edits the emails this detector catches.
+    """
+    rows = []
+    for name, fn, _description, _kind in transforms:
+        rng = random.Random(f"{rng_seed}:{name}")
+        for email in seeds:
+            changed = fn(email, rng)
+            if changed != email:
+                rows.append({"trick": name, "source": email, "text": changed})
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seeds-file", help="JSON-lines file with a 'text' field per email (default: the hand-written set)")
     parser.add_argument("--markdown", help="also write the results to this markdown file")
     parser.add_argument("--source-label", help="how to describe the seed list in the markdown output")
+    parser.add_argument("--dump-tricks", help="write every tricked email to this JSON-lines file, for measuring another detector")
     args = parser.parse_args()
 
     seeds, source = load_seeds(args.seeds_file)
     source = args.source_label or source
     if not seeds:
         sys.exit("No seed emails.")
+    if args.dump_tricks:
+        rows = tricked_emails(seeds)
+        Path(args.dump_tricks).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        print(f"wrote {len(rows)} tricked emails to {args.dump_tricks}\n")
     is_caught, score_of = default_detector()
     report = run(is_caught, seeds, score_of=score_of)
     print(f"{report['seeds']} seed emails from {source}; the detector catches {report['baseline_caught']}.\n")

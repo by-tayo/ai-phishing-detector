@@ -7,6 +7,8 @@ from dash import html, dcc, Input, Output, State, callback
 import dash_bootstrap_components as dbc
 import requests
 
+from explain_client import request_explanation
+
 app = dash.Dash(
     __name__,
     external_stylesheets=[dbc.themes.BOOTSTRAP],
@@ -109,6 +111,24 @@ email_tab_content = html.Div(className="card", children=[
         id="email-loading",
         type="circle",
         children=[html.Div(id="email-result-output")]
+    ),
+
+    html.Hr(),
+    html.P("Optional: a plain-language explanation written by an AI model. Only when you click, the "
+           "start of this email is sent to the model provider, so use it on sample or fake emails. "
+           "It is off unless the server turns it on, and it cannot change the verdict.",
+           className="subtitle"),
+    dbc.Button(
+        "Explain in plain words",
+        id="explain-email-button",
+        color="secondary",
+        outline=True,
+        className="w-100 mb-3"
+    ),
+    dcc.Loading(
+        id="explain-loading",
+        type="circle",
+        children=[html.Div(id="email-explanation-output")]
     ),
 ])
 
@@ -270,6 +290,27 @@ def check_email(n_clicks, raw_email):
 
     except Exception as e:
         return dbc.Alert(f"Error connecting to API: {str(e)}", color="danger")
+
+
+@callback(
+    Output("email-explanation-output", "children"),
+    Input("explain-email-button", "n_clicks"),
+    State("email-input", "value"),
+    prevent_initial_call=True
+)
+def explain_email(n_clicks, raw_email):
+    if not raw_email:
+        return dbc.Alert("Paste an email first.", color="warning")
+
+    result = request_explanation(API_URL, raw_email)
+    if result["status"] != "ok":
+        return dbc.Alert(result["message"], color="secondary")
+
+    return html.Div(className="card", children=[
+        html.P(result["summary"], style={"fontWeight": "bold"}),
+        html.Ul([html.Li(point) for point in result["points"]]),
+        html.P(result["source_note"], className="subtitle"),
+    ])
 
 
 if __name__ == "__main__":

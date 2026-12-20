@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PhishSeeker: check an email</title>
+  <link rel="stylesheet" href="email.css">
+</head>
+<body>
+  <main>
+    <h1>Check an email</h1>
+    <p class="hint">Paste the whole original message (in Gmail: ⋮ menu, then "Show original") or just the body. It is checked on your device and is not saved or sent anywhere.</p>
+    <textarea id="input" rows="12" spellcheck="false" placeholder="Paste the email here…" aria-label="Email to check"></textarea>
+    <div class="buttons">
+      <button id="check" type="button">Check email</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+
+    <section id="result" hidden>
+      <header>
+        <div id="gauge" class="gauge" role="img" aria-label="Risk score"><span id="score">–</span></div>
+        <div>
+          <h2 id="level"></h2>
+          <p id="breakdown" class="hint"></p>
+        </div>
+      </header>
+      <h3>Why</h3>
+      <ul id="reasons"></ul>
+      <div id="linksBlock">
+        <h3>Links found</h3>
+        <ul id="links"></ul>
+      </div>
+      <ul id="notes" class="notes"></ul>
+    </section>
+
+    <p class="hint">The score is a heuristic from the link model plus sender, sign-in and wording checks, not a probability. Emails with no links and no sender or wording signs can still be phishing, so when in doubt, go to the sender's website yourself instead of using the email.</p>
+  </main>
+  <script type="module" src="email.js"></script>
+</body>
+</html>

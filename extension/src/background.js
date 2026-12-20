@@ -1,6 +1,7 @@
 import { api, getSettings } from "./api.js";
 import { analyzeSnapshot, sanitizeSnapshot } from "./pagesignals.js";
 import { combine } from "./scoring.js";
+import { analyzeEmail, MAX_INPUT_CHARS } from "./emailcheck.js";
 import { createScorer } from "./scorer.js";
 
 const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a" };
@@ -63,6 +64,13 @@ const handlers = {
     if (!isWebUrl(message.url)) return null;
     const { score, level, reasons } = await evaluate(message.url, null);
     return { score, level, reasons };
+  },
+
+  // The pasted email is analysed here and the answer returned; nothing is stored or sent anywhere.
+  async "check-email"(message, sender) {
+    if (typeof message.text !== "string" || sender.url !== api.runtime.getURL("email/email.html")) return null;
+    const { scorer, brandDomains } = await ready;
+    return analyzeEmail(message.text.slice(0, MAX_INPUT_CHARS), { scorer, brandDomains });
   },
 
   async "get-result"(message) {
