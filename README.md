@@ -13,7 +13,6 @@ The pipeline:
 * Explains every verdict with **plain-English reasons**.
 * Exposes predictions via a **FastAPI REST API** and an interactive **Plotly Dash dashboard** with URL and Email scanner tabs.
 * Ships **PhishSeeker**, a Firefox/Chrome extension that runs the same URL model **on the device** and adds **page-level checks** (login forms, cross-site posts, brand/title mismatch), combined into a 0-100 risk score.
-* Includes **Terraform** configuration for AWS resources.
 
 What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](docs/SCOPE.md).
 
@@ -28,13 +27,12 @@ What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](d
 5. [API Endpoints](#-api-endpoints)
 6. [Frontend](#️-frontend)
 7. [Browser Extension (PhishSeeker)](#-browser-extension-phishseeker)
-8. [AWS Infrastructure](#️-aws-infrastructure)
-9. [How to Run](#️-how-to-run)
-10. [Tools and Libraries](#-tools-and-libraries)
-11. [Example Predictions](#-example-predictions)
-12. [Known Limitations](#-known-limitations)
-13. [Possible Extensions](#-possible-extensions)
-14. [License](#-license)
+8. [How to Run](#️-how-to-run)
+9. [Tools and Libraries](#-tools-and-libraries)
+10. [Example Predictions](#-example-predictions)
+11. [Known Limitations](#-known-limitations)
+12. [Possible Extensions](#-possible-extensions)
+13. [License](#-license)
 
 ---
 
@@ -46,7 +44,6 @@ What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](d
 * Build a real-time phishing **email** classifier combining an ML text model, header/content heuristics, and link analysis.
 * Expose predictions through a documented REST API built with FastAPI.
 * Build an interactive frontend dashboard using Plotly Dash.
-* Provision cloud infrastructure on AWS using Terraform IaC.
 * Integrate a live threat feed (OpenPhish) for real-time phishing verification.
 * Bring the detector into the browser as an extension that scores links and pages privately, on the device.
 
@@ -58,12 +55,6 @@ What is and isn't covered, and where each part stands, is in [`docs/SCOPE.md`](d
 ai-phishing-detector/
 ├── phishing-detector/
 │   ├── backend/
-│   │   ├── infra/                       # Terraform AWS configuration
-│   │   │   ├── .terraform.lock.hcl      # Terraform dependency lock
-│   │   │   ├── main.tf                  # Core AWS resource definitions
-│   │   │   ├── outputs.tf               # Resource URLs and identifiers
-│   │   │   ├── provider.tf              # AWS provider configuration
-│   │   │   └── variables.tf             # Input variables
 │   │   ├── main.py                      # FastAPI application (CORS, rate limiting, routes)
 │   │   ├── model.py                     # Loads the URL model for the API
 │   │   ├── rate_limit.py                # Sliding-window rate limiter + trusted-proxy client IP
@@ -381,31 +372,6 @@ cd extension && npm run build && npm test
 
 ---
 
-## ☁️ AWS Infrastructure
-
-AWS resources are defined with Terraform (Infrastructure as Code):
-
-| AWS Resource | Details |
-|---|---|
-| IAM Role | ECS task role |
-| VPC | Isolated network |
-| S3 Bucket | ML model artifact and log storage |
-| ECR Repository | Container image registry for the API |
-| ECS Cluster | Cluster for running the API container |
-| RDS MySQL 8.0 | Planned scan history database (db.t3.micro, 20 GB) |
-
-### Terraform Commands
-
-```bash
-cd phishing-detector/backend/infra
-terraform init      # Initialize providers
-terraform plan      # Preview changes
-terraform apply     # Deploy infrastructure
-terraform destroy   # Tear down infrastructure
-```
-
----
-
 ## ⚙️ How to Run
 
 ### Prerequisites
@@ -413,7 +379,6 @@ terraform destroy   # Tear down infrastructure
 * Python 3.12 (the pinned dependencies don't have wheels for newer versions yet)
 * Node.js 22+ (only for the browser extension)
 * Linux, WSL (Ubuntu) or GitHub Codespaces
-* AWS CLI and Terraform (only for the infrastructure)
 
 ### 1. Install dependencies
 
@@ -523,7 +488,6 @@ Set `API_URL` if the API runs somewhere other than `http://127.0.0.1:8000`, and 
 * **Matplotlib / Seaborn**: evaluation plots
 * **Joblib**: model serialization
 * **Requests**: OpenPhish lookups
-* **Terraform / AWS CLI**: infrastructure as code
 * **Docker, GitHub Actions, Dependabot**: container, CI and dependency updates
 * **WebExtensions (Manifest V3), Node.js test runner, web-ext**: the PhishSeeker browser extension and its tests and lint
 * **GitHub Codespaces, Cursor IDE, WSL (Ubuntu)**: development environments
@@ -572,8 +536,7 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * Collect real modern legitimate email (with its headers) to retrain the text model and to tune the email weights on a larger set than the 56 hand-written emails.
 * Add phrase and pattern checks for scams with no links (gift cards, advance fees), tested on a separate set.
 * Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Firefox and Chrome stores.
-* Lock down the Terraform configuration (private RDS, encryption at rest).
-* Integrate the RDS MySQL database to log prediction history and build a scan dashboard.
+* Host the API and log prediction history in a database to build a scan dashboard (a deployment plan would need its own security review first).
 * Pin dependencies with hashes, and verify a checksum for the `.pkl` model files at load time (loading a pickle runs code).
 
 ---
