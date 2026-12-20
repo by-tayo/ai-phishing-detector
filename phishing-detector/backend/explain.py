@@ -16,6 +16,7 @@ Off by default. See README ("Opt-in explanations") for what gets sent where.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -23,12 +24,16 @@ import unicodedata
 
 import requests
 
+logger = logging.getLogger("explain")
+
 MAX_INPUT_CHARS = 4000
 MAX_SUMMARY_CHARS = 400
 MAX_POINTS = 5
 MAX_POINT_CHARS = 160
 PROVIDER_TIMEOUT_SECONDS = 10
-MAX_OUTPUT_TOKENS = 500
+# Newer models spend part of this budget on internal reasoning before they write the reply,
+# so a small cap can cut the reply off and make every request fall back.
+MAX_OUTPUT_TOKENS = 2048
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -153,6 +158,15 @@ def fallback(is_phishing: bool, confidence: float, reasons: list[str]) -> dict:
     return {"summary": summary, "points": points, "source": "fallback"}
 
 
+def _provider_message(response) -> str:
+    """The provider's own error text (about the request format or quota), shortened. Never the email."""
+    try:
+        message = response.json().get("error", {}).get("message", "")
+    except (ValueError, AttributeError, TypeError):
+        return ""
+    return message[:200] if isinstance(message, str) else ""
+
+
 class GeminiClient:
     """Minimal Gemini REST client: one fixed host, no redirects, no tools, a short timeout."""
 
@@ -184,7 +198,7 @@ class GeminiClient:
                 allow_redirects=False,
             )
             if response.status_code != 200:
-                raise ExplainProviderError(f"provider returned HTTP {response.status_code}")
+                raise ExplainProviderError(f"provider returned HTTP {response.status_code}: {_provider_message(response)}")
             return response.json()["candidates"][0]["content"]["parts"][0]["text"]
         except ExplainProviderError:
             raise
@@ -202,9 +216,11 @@ def explain(client, raw_email: str, is_phishing: bool, confidence: float, reason
     try:
         reply = client.generate(system, user)
         result = validate_output(reply, source_text, is_phishing)
-    except (ExplainProviderError, ExplanationRejected):
+    except (ExplainProviderError, ExplanationRejected) as error:
+        logger.warning("explanation fell back to the detector's own reasons: %s", error)
         return fallback(is_phishing, confidence, reasons)
-    except Exception:  # a provider bug must never break the verdict
+    except Exception as error:  # a provider bug must never break the verdict
+        logger.warning("explanation fell back after an unexpected error: %s", type(error).__name__)
         return fallback(is_phishing, confidence, reasons)
     result["source"] = "llm"
     return result

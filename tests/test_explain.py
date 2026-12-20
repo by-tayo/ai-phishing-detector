@@ -237,3 +237,20 @@ def test_explain_has_its_own_lower_rate_limit(monkeypatch):
 def test_explain_rejects_oversized_email(monkeypatch):
     monkeypatch.setenv("EXPLAIN_ENABLED", "1")
     assert client.post("/explain/email", json={"raw_email": "x" * 50_001}).status_code == 422
+
+
+def test_fallback_is_logged_with_a_reason_but_never_the_email_or_the_key(caplog):
+    secret_email = PHISHING_EMAIL + "\nPRIVATE-MARKER-123"
+    with caplog.at_level("WARNING", logger="explain"):
+        explain.explain(FakeClient(reply="not json"), secret_email, True, 0.9, ["r"])
+        explain.explain(FakeClient(error=RuntimeError("PRIVATE-MARKER-123 leaked in an error")), secret_email, True, 0.9, ["r"])
+    text = caplog.text
+    assert "not JSON" in text and "RuntimeError" in text
+    assert "PRIVATE-MARKER-123" not in text
+
+
+def test_provider_error_text_is_kept_but_shortened():
+    payload = {"error": {"message": "x" * 500}}
+    with pytest.raises(explain.ExplainProviderError) as info:
+        explain.GeminiClient("k", "gemini-test-1", session=FakeSession(status=400, payload=payload)).generate("s", "u")
+    assert "HTTP 400" in str(info.value) and len(str(info.value)) < 260
