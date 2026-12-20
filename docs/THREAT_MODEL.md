@@ -300,7 +300,7 @@ The model caught 86.7% of one live OpenPhish sample (README, 2026-12-18) and 74.
 | Evasion tricks against the URL model (numbers in PS-11) | `ml/evasion_eval.py`, with its own tests in `tests/test_evasion.py` |
 | Evasion tricks against the email verdict (numbers in PS-12) | `ml/email_evasion_eval.py`, with its own tests in `tests/test_email_evasion.py` |
 | On-device email check: header, encoding and multipart parsing, wording evasions, forged-pass headers, crafted input for slowness | `extension/test/emailcheck.test.mjs` |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 208 tests in total) |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 207 tests in total) |
 
 **Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). They still have no automated browser tests. **Not tested:** the hover badge, Firefox, adversarial or fuzzed inputs, message-channel abuse, and load behavior of the API. PS-01 and PS-06 have regression tests; PS-02 to PS-04 should each get one when fixed.
 

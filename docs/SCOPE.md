@@ -20,7 +20,7 @@ This page says what the project covers, what it does not, and where each part st
 * **Blocking.** PhishSeeker warns; it never blocks a page.
 * **Reading an inbox.** Emails are checked only when pasted into the dashboard, the extension's email page or sent to the API. The extension never reads a webmail page.
 * **Hosting and accounts.** The AWS setup is written as Terraform, and nothing in this repository shows it deployed; the scan-history database is planned. There are no user accounts.
-* **Retraining.** The models are not retrained until after 2026-12-31. DistilBERT has not been retrained on the new URL dataset.
+* **Retraining.** The models are not retrained until after 2026-12-31. The first-version DistilBERT model was removed (see the README).
 * **Calibrated probabilities.** The extension's score is a risk score, not a percentage chance.
 * **Sending data to third parties by default.** The extension makes no network requests. The explanation endpoint is off unless an operator turns it on, and then sends the first 4,000 characters of the email to the model provider.
 

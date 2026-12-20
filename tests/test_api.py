@@ -123,18 +123,6 @@ def test_email_endpoint_flags_obvious_phishing():
     assert payload["links"][0]["url"] == "http://192.168.1.1/login"
 
 
-def test_transformer_endpoint_reports_503_when_unavailable(monkeypatch):
-    import main
-
-    def unavailable(text):
-        raise ImportError("No module named 'torch'")
-
-    monkeypatch.setattr(main, "predict_phishing_transformer", unavailable)
-    response = client.post("/predict/transformer", json={"text": "https://example.com"})
-
-    assert response.status_code == 503
-
-
 def test_popular_subdomain_hosts_are_trusted_by_exact_host_only():
     from ml.preprocess import known_domain
 
