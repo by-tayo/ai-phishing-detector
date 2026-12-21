@@ -13,7 +13,7 @@ This page says what the project covers, what it does not, and where each part st
 | PhishSeeker (Chrome) | Scores links and pages on the device with no network requests, checks a pasted email on the device ("Check an email"), and warns about risky downloads from the file name and link (the file is never opened) | 97 automated tests, plus a scripted real-Chrome check (hover badge, late login form, popup, Trust button, download warnings, on local pages). The email page was run end to end in Chrome |
 | Dashboard | URL and email scanning in a browser (Plotly Dash), with an optional "Explain in plain words" button | Calls the API's URL, email and explanation endpoints; the explanation helper has automated tests, the Dash page itself does not |
 | Optional explanations (`/explain/email`) | An AI model writes a plain-language explanation; the model is treated as untrusted and the verdict stays rule-based | Off by default. Tried against a real model in a small hand test |
-| Security work | Threat model, fixes, evasion testing for URLs and emails, CI, Docker and tests | 14 findings (PS-01, PS-02, PS-03, PS-04, PS-06 and PS-13 fixed; PS-07 resolved by removing the Terraform); evasion results in `docs/EVASION_RESULTS.md` and `docs/EMAIL_EVASION_RESULTS.md` |
+| Security work | Threat model, fixes, evasion testing for URLs and emails, CI, Docker and tests | 14 findings (PS-01, PS-02, PS-03, PS-04, PS-06 and PS-13 fixed; PS-08 partly fixed; PS-07 resolved by removing the Terraform); evasion results in `docs/EVASION_RESULTS.md` and `docs/EMAIL_EVASION_RESULTS.md` |
 
 ## Out of scope for now
 
@@ -28,7 +28,7 @@ This page says what the project covers, what it does not, and where each part st
 
 * The email text model is close to a coin flip on modern email, so links and headers carry the verdict. In the API, emails with no links are mostly missed (see PS-12); the extension's on-device check can still flag some of them from the sender and wording.
 * Phishing hosted on free shared hosting or behind a trusted site's redirect is caught less often (PS-11 and PS-12).
-* Four threat-model findings are still open: PS-08 and PS-09 need fixes, and PS-11 and PS-12 are measured evasion weaknesses that are not fixed. PS-05 and PS-14 are accepted and PS-10 is informational.
+* Threat-model findings still open: PS-11 and PS-12 are measured evasion weaknesses that are not fixed. PS-08 is partly fixed (model hashes, pinned Actions, blocking audit; no CodeQL or image scan) and PS-09 is documented, not changed in code. PS-05 and PS-14 are accepted and PS-10 is informational.
 
 ## Ground rules
 

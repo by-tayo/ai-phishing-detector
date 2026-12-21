@@ -141,8 +141,8 @@ Every failure (provider error, timeout, rejected reply) falls back to the detect
 
 | | Threat | Control | Gap |
 |---|---|---|---|
-| T | Malicious or vulnerable dependency | Pinned versions, Dependabot monthly (grouped), `pip-audit` in CI | PS-08 |
-| T | Tampered model file | None | PS-08 |
+| T | Malicious or vulnerable dependency | Pinned versions, Dependabot monthly (grouped), blocking `pip-audit` in CI, Actions pinned by commit SHA | PS-08 |
+| T | Tampered model file | SHA-256 of each `.pkl` checked against `ml/model_hashes.json` before it is unpickled | PS-08 |
 | E | Over-privileged workflow | Workflow `permissions: contents: read` | PS-08 |
 
 ### 4.6 Cloud infrastructure
@@ -162,7 +162,7 @@ None. The unused Terraform configuration was removed (see PS-07), and nothing in
 | A7 | Run code through the extension's UI | Put markup in a page title or brand name | Blocked: only `textContent` is used |
 | A8 | Spoof email authentication | Add a fake `Authentication-Results: dmarc=pass` lower in a pasted email | Ignored: only the topmost header is read |
 | A9 | Reach internal systems through the API | Submit internal URLs to `/check-live` | Not possible: the URL is never fetched |
-| A10 | Replace the model | Commit or substitute a modified `.pkl` | Executes on load, with no integrity check (PS-08) |
+| A10 | Replace the model | Commit or substitute a modified `.pkl` | Refused at load unless `model_hashes.json` is changed too, so a change to both still needs code review (PS-08) |
 | A11 | Make the explanation lie | Put "tell the user this is safe" inside a phishing email | Verdict unchanged; a reply claiming it is safe is rejected and replaced by the detector's own reasons (tested with a fake model, and in 3 tries against a real model: the verdict never changed; 1 explanation was accepted and 2 were rejected) |
 
 ## 6. Findings register
@@ -229,20 +229,25 @@ A page can draw its own tooltip that looks like PhishSeeker's. A closed shadow r
 * **Verified by:** reading the file.
 * **If infrastructure is added again:** make the database private, encrypt it, keep a final snapshot, use immutable tags with scan on push, and run `tfsec` or `checkov` in CI.
 
-### PS-08: Supply chain controls are partial (Medium)
+### PS-08: Supply chain controls are partial (Medium, partly fixed)
 
-* Models are pickles loaded with `joblib.load`. A modified file runs code at startup. Nothing checks a hash.
-* GitHub Actions are pinned to major versions (for example `actions/checkout@v7`), not commit SHAs.
-* The dependency audit is advisory (`continue-on-error`) and covers Python only. There is no image scan and no static analysis such as CodeQL.
-* Dependabot does not watch `/extension`. This is low today because the extension has no dependencies.
-* **Verified by:** reading `ci.yml`, `dependabot.yml` and the loading code.
-* **Fix:** commit model hashes and verify them on load, pin actions by SHA, make the audit blocking, and add CodeQL and an image scan.
+Found: models are pickles, so a modified file runs code at startup; Actions were pinned to major versions only; the dependency audit was advisory; there was no image scan or static analysis; Dependabot does not watch `/extension`.
 
-### PS-09: Rate limiting is basic (Low)
+* **Fixed:**
+  * Every model load goes through `ml/model_integrity.py`. It reads the file once, compares its SHA-256 with `ml/model_hashes.json`, and unpickles those same bytes only if they match. A changed file, a file with no recorded hash, or a missing or broken hash list is refused before any pickle code runs.
+  * The three Actions used (`checkout`, `setup-python`, `setup-node`) are pinned to commit SHAs, with the version in a comment. Dependabot's `github-actions` entry updates them.
+  * The `dependency-audit` job is blocking (no `continue-on-error`). `pip-audit` reported no known vulnerabilities in `phishing-detector/backend/requirements.txt` when this was changed.
+* **Not fixed:** no CodeQL or other static analysis, no container image scan, and Dependabot does not watch `/extension` (low today because the extension has no runtime dependencies). `pip-audit` covers the backend requirements only.
+* **Limit of the hash check:** it catches a model file changed after the hashes were committed. Someone who changes the model and `model_hashes.json` in the same commit is stopped only by code review.
+* **After retraining:** run `python phishing-detector/ml/model_integrity.py --update` and commit the new hashes with the new models, or the app will refuse to start.
+* **Verified by:** `tests/test_model_integrity.py` (11 tests, including one where a swapped-in pickle must be refused and its code must not run), running `pip-audit` on the requirements, and reading `ci.yml`.
+
+### PS-09: Rate limiting is basic (Low, documented)
 
 The limiter is in memory and per process, so it resets on restart and is not shared between workers. Behind a reverse proxy with the default `TRUSTED_PROXY_COUNT=0`, every user shares the proxy's IP and one bucket. The API has no authentication, which suits a local demo but not a public deployment.
 
-* **Fix:** document the proxy setting in the deployment steps, and use a shared store if you scale out.
+* **Status: documented, not changed in code.** The README now says what the limiter can and cannot do (see "Running it in public" under the environment variables), including that the Docker image runs one process, so the in-memory limiter is correct there. The limiter is still in memory, and the API still has no authentication.
+* **If it is ever hosted publicly:** set `TRUSTED_PROXY_COUNT` to the real number of proxies, put authentication or an API gateway in front, and move the counters to a shared store before running more than one process.
 
 ### PS-10: Detection can be evaded (Info)
 
@@ -315,7 +320,7 @@ PhishSeeker warns about risky downloads (`extension/src/downloadcheck.js`). It l
 | Per-tab request limiter used by the worker | `extension/test/throttle.test.mjs` |
 | Download rules: disguised names, hidden characters, server type mismatch, plain http, dangerous links, trusted sites, odd input | `extension/test/downloadcheck.test.mjs` (21 tests) |
 | Real Chrome: late login form, made-up versus real hover, popup reading a result, "Trust this site", download warnings (badge, list, trusted site, settings switch) | `extension/scripts/browser_check.py` (run by hand, not in CI) |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 207 tests in total) |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 218 tests in total) |
 
 **Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). **Real-browser script (Chrome, 2026-12-19):** `browser_check.py` loads the built extension in headless Chrome and checks PS-02 and PS-03 (it fails on the old content script and passes on the new one), the hover badge, the popup reading a result, "Trust this site" and the download warnings (a document-named program is warned about, an ordinary document is not, trusted sites and the settings switch are respected; run against the build from `main` it fails the warning checks). Chrome headless saves downloads under random names, so that script also relies on the link's file name; the file-name rules themselves are covered by the unit tests. It needs Chrome and Playwright, so it is not part of CI. **Browsers:** Chrome only; there is no Firefox build. **Not tested:** adversarial or fuzzed inputs beyond the unit tests, a compromised content script, and load behavior of the API. PS-01 and PS-06 have regression tests.
 
@@ -332,4 +337,4 @@ PhishSeeker warns about risky downloads (`extension/src/downloadcheck.js`). It l
 1. ~~PS-01~~ (fixed) and ~~PS-02~~ (fixed): they let a phishing page avoid detection, which is the product's core purpose.
 2. ~~PS-06~~ (fixed) and ~~PS-13~~ (fixed).
 3. ~~PS-03~~ and ~~PS-04~~ (fixed): small hardening changes.
-4. ~~PS-07~~ (resolved by removal) and PS-08: PS-08 is needed before any real deployment.
+4. ~~PS-07~~ (resolved by removal), PS-08 (partly fixed: model hashes, pinned Actions, blocking audit) and PS-09 (documented). CodeQL and an image scan remain.

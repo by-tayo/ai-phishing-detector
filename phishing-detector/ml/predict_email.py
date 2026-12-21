@@ -1,11 +1,12 @@
 import os
-import joblib
 
 try:
     from ml.email_heuristics import MAX_LINKS_SCORED, analyze_email
+    from ml.model_integrity import load_verified
     from ml.preprocess import load_url_model, score_url
 except ImportError:
     from email_heuristics import MAX_LINKS_SCORED, analyze_email
+    from model_integrity import load_verified
     from preprocess import load_url_model, score_url
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -21,8 +22,9 @@ TEXT_WEIGHT = 0.2
 LINK_WEIGHT = 0.5
 HEURISTIC_WEIGHT = 0.3
 
-_email_model = joblib.load(EMAIL_MODEL_PATH)
-_email_vectorizer = joblib.load(EMAIL_VECTORIZER_PATH)
+# Pickles run code when loaded, so each file is checked against model_hashes.json first.
+_email_model = load_verified(EMAIL_MODEL_PATH)
+_email_vectorizer = load_verified(EMAIL_VECTORIZER_PATH)
 _url_model = load_url_model()
 
 

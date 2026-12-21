@@ -93,6 +93,8 @@ ai-phishing-detector/
 │   │   ├── email_phishing_model.pkl     # Email text Random Forest model
 │   │   ├── email_phishing_model_xgb.pkl # Email text XGBoost model
 │   │   ├── email_vectorizer.pkl         # Email TF-IDF vectorizer
+│   │   ├── model_integrity.py           # Checks each .pkl against model_hashes.json before loading it
+│   │   ├── model_hashes.json            # SHA-256 of the four model files
 │   │   └── phishtank_api.py             # OpenPhish live feed lookup
 │   ├── confusion_matrix.png             # URL model on unseen websites
 │   └── confusion_matrix_email_text.png  # Email text model evaluation plot
@@ -240,6 +242,7 @@ The first version also fine-tuned DistilBERT (Google Colab, T4 GPU) on that URL 
 | `ml/email_phishing_model.pkl` | Email text Random Forest model (~41 MB) |
 | `ml/email_phishing_model_xgb.pkl` | Email text XGBoost model (368 KB) |
 | `ml/email_vectorizer.pkl` | Email TF-IDF vectorizer (373 KB) |
+| `ml/model_hashes.json` | SHA-256 of each `.pkl` above; a file that does not match is refused at load. After retraining, run `python phishing-detector/ml/model_integrity.py --update` and commit it with the models |
 
 ---
 
@@ -435,6 +438,12 @@ Swagger docs: http://localhost:8000/docs
 | `RATE_LIMIT_MAX_REQUESTS` | `60` | Requests per client per minute; over the limit returns `429` with `Retry-After` |
 | `TRUSTED_PROXY_COUNT` | `0` | Number of reverse proxies in front of the app. Set it behind a load balancer so the limiter sees real client IPs; leave it at `0` otherwise, because `X-Forwarded-For` can be forged |
 
+**Running it in public.** This is a demo API, and a public deployment would need more:
+
+* The rate limiter keeps its counts in memory, per process. They reset when the app restarts, and they are not shared if you run several workers. The Docker image runs one process, so it works as intended there.
+* With `TRUSTED_PROXY_COUNT=0` behind a reverse proxy, every visitor looks like the proxy's address and shares one bucket. Set it to the real number of proxies. Set it too high and a visitor can forge their address; too low and visitors share a bucket.
+* There is no authentication on the API. Put an API gateway or login in front of it before exposing it, and use a shared store (for example Redis) for the counters before running more than one process.
+
 ### Docker
 
 Build from the repo root:
@@ -544,7 +553,7 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 * Add phrase and pattern checks for scams with no links (gift cards, advance fees), tested on a separate set.
 * Email add-ins (Gmail / Outlook) that call `/predict/email`, plus publishing the extension to the Chrome Web Store.
 * Host the API and log prediction history in a database to build a scan dashboard (a deployment plan would need its own security review first).
-* Pin dependencies with hashes, and verify a checksum for the `.pkl` model files at load time (loading a pickle runs code).
+* Pin dependencies with hashes (the `.pkl` model files are already checked against `ml/model_hashes.json` at load time; after retraining, run `python phishing-detector/ml/model_integrity.py --update`).
 
 ---
 

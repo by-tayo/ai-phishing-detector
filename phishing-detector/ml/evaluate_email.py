@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-import joblib
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
@@ -12,11 +11,12 @@ from sklearn.metrics import (
 )
 import matplotlib.pyplot as plt
 import seaborn as sns
+from model_integrity import load_verified
 from preprocess_email import load_and_preprocess
 
 METRICS_OUT = Path(__file__).resolve().parent / "email_model_metrics.json"
 
-model = joblib.load("ml/email_phishing_model.pkl")
+model = load_verified(Path(__file__).resolve().parent / "email_phishing_model.pkl")
 X_train, X_test, y_train, y_test, _ = load_and_preprocess("ml/data/email_dataset.csv")
 
 y_pred = model.predict(X_test)

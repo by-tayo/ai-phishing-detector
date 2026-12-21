@@ -7,9 +7,13 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import joblib
 import numpy as np
 import tldextract
+
+try:
+    from ml.model_integrity import load_verified
+except ImportError:
+    from model_integrity import load_verified
 
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
@@ -195,12 +199,12 @@ MODEL_PATH = ML_DIR / "phishing_model.pkl"
 
 
 def load_url_model(path=MODEL_PATH):
-    """Load the saved URL pipeline from any working directory."""
+    """Load the saved URL pipeline from any working directory, after checking its hash (see model_integrity.py)."""
     import sys
 
     if str(ML_DIR) not in sys.path:
         sys.path.insert(0, str(ML_DIR))
-    return joblib.load(path)
+    return load_verified(path)
 
 
 def phishing_probability(model, url: str) -> float:
