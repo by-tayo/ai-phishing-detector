@@ -10,7 +10,7 @@ To warn you about phishing, PhishSeeker reads, locally in your browser:
 
 * the address (URL) of pages you visit and of links you hover over;
 * the name, declared type and link of files you download (never the file itself), to warn about risky ones;
-* limited information about the current page: its title, whether it has a password field, where its forms submit to, embedded frames, automatic redirects, and the first 5,000 characters of visible text (looked at for scare wording).
+* limited information about the current page: its title, whether it has a password or payment card field, how many text boxes it has and whether a box's label asks for a wallet recovery phrase (never what you type in any of them), where its forms submit to, embedded frames, automatic redirects, and the first 5,000 characters of visible text (looked at for scare wording and "paste this command" tricks).
 
 If you use **Check an email**, the email text you paste is analysed the same way: on your device, by the same bundled model and rules. It is not stored and not sent anywhere, and it is gone when you close the page.
 

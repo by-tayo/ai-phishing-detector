@@ -15,12 +15,12 @@ const MACRO_POINTS = 20;
 const MARKUP_POINTS = 15;
 const ARCHIVE_POINTS = 10;
 
-const SCRIPT = new Set(["js", "jse", "vbs", "vbe", "wsf", "wsh", "hta", "ps1", "psm1", "bat", "cmd", "lnk", "url", "reg", "sh", "command", "scf"]);
-const PROGRAM = new Set(["exe", "msi", "msp", "scr", "com", "pif", "cpl", "dll", "jar", "apk", "dmg", "pkg", "appx", "msix", "deb", "rpm", "appimage"]);
-const DISK_IMAGE = new Set(["iso", "img", "vhd", "vhdx"]);
-const MACRO = new Set(["docm", "xlsm", "pptm", "dotm", "xlam", "xlsb"]);
-const MARKUP = new Set(["html", "htm", "xhtml", "svg"]);
-const ARCHIVE = new Set(["zip", "rar", "7z", "gz", "tgz", "cab"]);
+const SCRIPT = new Set(["js", "jse", "vbs", "vbe", "wsf", "wsh", "hta", "ps1", "psm1", "bat", "cmd", "lnk", "url", "reg", "sh", "command", "scf", "chm", "msc", "application", "appinstaller", "library-ms", "search-ms", "settingcontent-ms", "iqy"]);
+const PROGRAM = new Set(["exe", "msi", "msp", "scr", "com", "pif", "cpl", "dll", "jar", "apk", "dmg", "pkg", "appx", "msix", "deb", "rpm", "appimage", "xll"]);
+const DISK_IMAGE = new Set(["iso", "img", "vhd", "vhdx", "wim"]);
+const MACRO = new Set(["docm", "xlsm", "pptm", "dotm", "xlam", "xlsb", "one", "onepkg"]);
+const MARKUP = new Set(["html", "htm", "shtml", "xhtml", "mht", "mhtml", "svg", "svgz"]);
+const ARCHIVE = new Set(["zip", "rar", "7z", "gz", "tgz", "cab", "ace", "arj", "lzh", "xz"]);
 
 // Names that look harmless. A program with one of these just before its real ending is a disguise.
 const DECOY = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf", "csv", "jpg", "jpeg", "png", "gif", "bmp", "mp3", "mp4", "wav", "avi", "mov", "odt", "ods"]);
@@ -72,7 +72,7 @@ function classify(extension) {
   if (SCRIPT.has(extension)) return { points: SCRIPT_POINTS, label: "a script" };
   if (PROGRAM.has(extension)) return { points: PROGRAM_POINTS, label: "a program" };
   if (DISK_IMAGE.has(extension)) return { points: DISK_IMAGE_POINTS, label: "a disk image" };
-  if (MACRO.has(extension)) return { points: MACRO_POINTS, label: "a document that can run macros" };
+  if (MACRO.has(extension)) return { points: MACRO_POINTS, label: "a document that can run macros or carry programs" };
   if (MARKUP.has(extension)) return { points: MARKUP_POINTS, label: "a web page file" };
   if (ARCHIVE.has(extension)) return { points: ARCHIVE_POINTS, label: "an archive" };
   return { points: 0, label: "" };

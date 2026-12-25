@@ -162,3 +162,11 @@ test("when the saved name has no file type, the link's own file name is read too
   // A saved name that has a type is trusted over the link, which can differ from it by design.
   assert.equal(analyzeDownload({ filename: "report.pdf", url: "https://files.example.net/get/invoice.pdf.exe" }, quiet).level, "safe");
 });
+
+test("less common file types used to deliver malware are recognised", () => {
+  for (const name of ["help.chm", "console.msc", "setup.appinstaller", "files.library-ms"]) assert.equal(run(name).level, "suspicious", name);
+  for (const name of ["invoice.pdf.xll", "scan.pdf.wim", "report.docx.chm"]) assert.equal(run(name).level, "dangerous", name);
+  // On their own these are ordinary, so they need a second reason.
+  for (const name of ["notes.one", "page.mhtml", "backup.xz"]) assert.equal(run(name).level, "safe", name);
+  assert.equal(run("notes.one", { url: "http://files.example.net/a" }).level, "suspicious");
+});
