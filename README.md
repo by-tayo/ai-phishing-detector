@@ -352,7 +352,7 @@ The **How it works** section reads `ml/model_metrics.json`, so the numbers on th
 
 ## 🧩 Browser Extension (PhishSeeker)
 
-PhishSeeker (`extension/`) brings the detector into Chrome. It scores links and pages **on the device**: the URL model is ported to JavaScript, so no URL or page content is sent anywhere and the extension makes no network requests.
+PhishSeeker (`extension/`) brings the detector into Chrome. It scores links and pages **on the device**: the URL model is ported to JavaScript, so no URL or page content is sent anywhere. The extension makes no network requests unless you turn on the optional PhishTank list, which is downloaded whole and compared on the device.
 
 * **Toolbar badge and popup:** a 0-100 risk score for the current page, a level (safe / suspicious / likely phishing) and the reasons.
 * **Hover badge:** shows the risk of a link's destination before you click it.

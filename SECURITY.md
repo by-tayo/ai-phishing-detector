@@ -9,7 +9,7 @@ Please include what you found, where (file or endpoint), and how to reproduce it
 ## What to expect
 
 * The project's own security review, including known open issues, is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md). Check it first; a finding may already be listed.
-* The PhishSeeker extension makes no network requests and stores no browsing history. See [`extension/PRIVACY.md`](extension/PRIVACY.md).
+* The PhishSeeker extension makes no network requests unless the user turns on the optional PhishTank list (it then downloads a public file and never sends a visited address), and stores no browsing history. See [`extension/PRIVACY.md`](extension/PRIVACY.md).
 
 ## Supported versions
 

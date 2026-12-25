@@ -10,7 +10,7 @@ This page says what the project covers, what it does not, and where each part st
 |---|---|---|
 | URL model | Scores a URL from its text, after a known-site check | 91.2% accuracy on 2,120 held-out URLs from websites it never saw in training (with the known-site check). Against live OpenPhish feeds it caught 74.7% to 86.7%, depending on the copy of the feed |
 | Email API (`/predict/email`) | Combines link scoring (50%), sender and header checks including SPF, DKIM and DMARC (30%) and a text model (20%) | On 56 hand-written modern emails it caught 12 of 18 phishing emails and flagged 1 of 38 legitimate ones. The set is small |
-| PhishSeeker (Chrome) | Scores links and pages on the device with no network requests, checks a pasted email on the device ("Check an email"), and warns about risky downloads from the file name and link (the file is never opened) | 109 automated tests, plus a scripted real-Chrome check (hover badge, late login form, popup, Trust button, download warnings, on local pages). The email page was run end to end in Chrome |
+| PhishSeeker (Chrome) | Scores links and pages on the device with no network requests by default, checks a pasted email on the device ("Check an email"), and warns about risky downloads from the file name and link (the file is never opened) | 109 automated tests, plus a scripted real-Chrome check (hover badge, late login form, popup, Trust button, download warnings, on local pages). The email page was run end to end in Chrome |
 | Dashboard | URL and email scanning in a browser (Plotly Dash), with an optional "Explain in plain words" button | Calls the API's URL, email and explanation endpoints; the explanation helper has automated tests, the Dash page itself does not |
 | Optional explanations (`/explain/email`) | An AI model writes a plain-language explanation; the model is treated as untrusted and the verdict stays rule-based | Off by default. Tried against a real model in a small hand test |
 | Security work | Threat model, fixes, evasion testing for URLs and emails, CI, Docker and tests | 14 findings (PS-01, PS-02, PS-03, PS-04, PS-06 and PS-13 fixed; PS-08 partly fixed; PS-07 resolved by removing the Terraform); evasion results in `docs/EVASION_RESULTS.md` and `docs/EMAIL_EVASION_RESULTS.md` |
@@ -22,7 +22,7 @@ This page says what the project covers, what it does not, and where each part st
 * **Hosting and accounts.** Nothing here is deployed. The unused Terraform configuration was removed, and a scan-history database is only an idea. There are no user accounts.
 * **Retraining.** The models are not retrained until after 2026-12-31. The first-version DistilBERT model was removed (see the README).
 * **Calibrated probabilities.** The extension's score is a risk score, not a percentage chance.
-* **Sending data to third parties by default.** The extension makes no network requests. The explanation endpoint is off unless an operator turns it on, and then sends the first 4,000 characters of the email to the model provider.
+* **Sending data to third parties by default.** The extension makes no network requests unless the user turns on the PhishTank list, which is downloaded whole and compared on the device. The explanation endpoint is off unless an operator turns it on, and then sends the first 4,000 characters of the email to the model provider.
 
 ## Known weak spots
 

@@ -11,12 +11,16 @@
     <label><input type="checkbox" id="pageAnalysis"> Check pages for warning signs (login forms, hidden frames, fake alerts)</label>
     <label><input type="checkbox" id="hoverBadges"> Show a risk badge when I hover over a link</label>
     <label><input type="checkbox" id="downloadChecks"> Warn about risky downloads (judged by file name and link; the file is never opened)</label>
+    <h2>Known phishing pages (optional)</h2>
+    <label><input type="checkbox" id="phishList"> Also check pages against PhishTank's list of reported phishing pages</label>
+    <p class="hint">Off by default. When on, PhishSeeker downloads PhishTank's public list about once a day and compares it on your device. The pages you visit are never sent. PhishTank can see your IP address when the list is downloaded, as any website can.</p>
+    <p id="phishListStatus" class="hint" role="status"></p>
     <h2>Trusted sites</h2>
     <p class="hint">Sites you trust are never checked. Add only sites you are sure about.</p>
     <ul id="allowlist"></ul>
     <p id="empty" class="hint">No trusted sites yet.</p>
     <h2>Privacy</h2>
-    <p class="hint">Scoring runs entirely in your browser. This extension makes no network requests and sends no URLs or page content anywhere.</p>
+    <p class="hint">Scoring runs entirely in your browser. No URLs or page content are sent anywhere. The extension makes no network requests unless you turn on the PhishTank list above.</p>
   </main>
   <script type="module" src="options.js"></script>
 </body>
