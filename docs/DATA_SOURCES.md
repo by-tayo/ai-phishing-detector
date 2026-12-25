@@ -19,7 +19,7 @@ Downloaded data is never committed (`*.csv` is in `.gitignore`). The build scrip
 
 **OpenPhish is not used for training.** Its terms forbid derivative works, and a model trained on the feed and published in this repository could count as one.
 
-**License note.** The repository's MIT license covers the code, not these datasets. The email model's saved vocabulary contains names of real people from the public Enron emails.
+**License note.** The repository's MIT license covers the code, not these datasets. Credits and license links are in the [third-party notices](../THIRD_PARTY_NOTICES.md). The email model's saved vocabulary contains names of real people from the public Enron emails.
 
 ## New URL set (`build_url_sources.py`)
 

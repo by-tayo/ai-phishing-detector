@@ -74,4 +74,6 @@ Training, Docker, the dashboard and the API reference are in [`docs/DETAILS.md`]
 
 ## License
 
-The code is [MIT](LICENSE). The datasets are not covered by it and keep their own terms.
+* **Code:** [MIT](LICENSE).
+* **Bundled lists and training data:** not covered by MIT. Each keeps its own license, listed in the [third-party notices](THIRD_PARTY_NOTICES.md).
+* **Commercial use or public hosting:** read the notices first. The known-site lists include non-commercial data, and OpenPhish allows personal, non-commercial use only.

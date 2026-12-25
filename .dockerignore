@@ -49,6 +49,7 @@ tests/
 images/
 **/*.png
 **/*.md
+!THIRD_PARTY_NOTICES.md
 *.pdf
 *.docx
 docs/
