@@ -17,6 +17,8 @@ Downloaded data is never committed (`*.csv` is in `.gitignore`). The build scrip
 
 **OpenPhish is not used for training.** Its terms forbid derivative works, and a model trained on the feed and published in this repository could count as one.
 
+**License note.** The repository's MIT license covers the code, not these datasets. The current email model was trained on LGPL-3.0 data. Its saved vocabulary also contains names of real people from the public Enron emails.
+
 ## New URL set (`build_url_sources.py`)
 
 16,612 URLs in the 2026-12-25 build: 8,306 from PhishTank and 8,306 from Tranco. At most 20 URLs are kept per website. About one website in five is held out for testing, and a website is never on both sides.

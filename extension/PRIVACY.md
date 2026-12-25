@@ -1,6 +1,6 @@
 # PhishSeeker privacy policy
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-25_
 
 **PhishSeeker does not collect, store on any server, share or sell any personal data. It makes no network requests unless you turn on the optional PhishTank list, and it never sends the pages you visit to anyone.**
 

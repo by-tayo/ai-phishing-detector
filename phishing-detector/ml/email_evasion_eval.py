@@ -259,8 +259,8 @@ def format_markdown(report: dict, source: str) -> str:
         f"**How to read this.** The sample is tiny, so one email is worth about "
         f"{100 / max(report['baseline_caught'], 1):.0f} percentage points. Treat each row as a pointer to look closer, "
         f"not as a rate. This measures the combined email verdict only; it does not measure false alarms, "
-        f"and the tricks are my approximations of what an attacker might do. The emails were written by the "
-        f"project author, and a real attacker would adapt after seeing a result. The \"control\" rows should stay "
+        f"and the tricks are my approximations of what an attacker might do. The emails were written for "
+        f"this project with help from Claude, an AI model, and a real attacker would adapt after seeing a result. The \"control\" rows should stay "
         f"near 100%; if they do not, something is wrong with the test or the detector.\n"
     )
 

@@ -11,7 +11,7 @@ The email text is attacker-controlled, so the model is treated as untrusted:
   domain that is not in the email, or a claim that a phishing email is safe) is rejected,
   and the caller falls back to the deterministic reasons.
 
-Off by default. See README ("Opt-in explanations") for what gets sent where.
+Off by default. See docs/DETAILS.md ("Opt-in explanations") for what gets sent where.
 """
 from __future__ import annotations
 
