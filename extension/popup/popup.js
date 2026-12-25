@@ -1,21 +1,21 @@
 import { api, getSettings } from "../src/api.js";
 
 const $ = (id) => document.getElementById(id);
-const LABELS = { safe: "Looks safe", suspicious: "Suspicious", dangerous: "Likely phishing", allowlisted: "Trusted by you" };
+const LABELS = { safe: "Looks safe", suspicious: "Suspicious", dangerous: "Likely phishing", allowlisted: "Trusted by you", unclear: "Can't tell from the link" };
 
 function render(result) {
   const root = document.documentElement;
   root.dataset.level = result.level;
   $("gauge").dataset.level = result.level;
   $("gauge").style.setProperty("--pct", result.score);
-  $("gauge").setAttribute("aria-label", `Risk score ${result.score} out of 100`);
-  $("score").textContent = result.score;
+  $("gauge").setAttribute("aria-label", result.level === "unclear" ? "Risk unknown" : `Risk score ${result.score} out of 100`);
+  $("score").textContent = result.level === "unclear" ? "?" : result.score;
   $("level").textContent = LABELS[result.level];
   $("host").textContent = result.domain;
 
   const breakdown = $("breakdown");
   breakdown.hidden = result.level === "allowlisted";
-  breakdown.textContent = `URL check ${result.urlScore}/100 · page check ${result.pageScore}/100`;
+  breakdown.textContent = `URL check ${result.unclear ? "can't tell" : `${result.urlScore}/100`} · page check ${result.pageScore}/100`;
 
   const reasons = $("reasons");
   reasons.replaceChildren(...(result.reasons.length ? result.reasons : ["No warning signs found"]).map((text) => {

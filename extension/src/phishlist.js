@@ -126,7 +126,7 @@ export function withPhishList(scorer, list) {
       // Wrong reports happen. The front page of a well-known site is not phishing.
       if (result.known && !listKey(url).includes("/") && !new URL(url).search) return result;
       const reasons = result.known ? [] : result.reasons;
-      return { ...result, known: false, probability: Math.max(result.probability, 0.99), reasons: [LISTED_REASON, ...reasons] };
+      return { ...result, known: false, unclear: false, probability: Math.max(result.probability, 0.99), reasons: [LISTED_REASON, ...reasons] };
     },
   };
 }

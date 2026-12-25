@@ -5,9 +5,10 @@ import { analyzeEmail, MAX_INPUT_CHARS } from "./emailcheck.js";
 import { createScorer } from "./scorer.js";
 import { createWindowLimiter } from "./throttle.js";
 import { analyzeDownload } from "./downloadcheck.js";
+import { withSharedSites } from "./sharedsites.js";
 import { createPhishList, LIST_ORIGINS, withPhishList } from "./phishlist.js";
 
-const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a" };
+const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a", unclear: "#57606a" };
 const MAX_URL_LENGTH = 2048;
 
 // Off until the person turns it on in settings, which is when Chrome asks for access to PhishTank. That access is
@@ -27,7 +28,7 @@ async function loadScorer() {
   const load = (path) => fetch(api.runtime.getURL(path)).then((r) => r.json());
   const [model, psl, pslPrivate, knownSites] = await Promise.all([load("model/model.json"), load("model/psl.json"), load("model/psl_private.json"), load("model/known_sites.json")]);
   await phishList.load().catch(() => {});
-  return { scorer: withPhishList(createScorer({ model, psl, pslPrivate, knownSites }), phishList), brandDomains: model.brand_domains };
+  return { scorer: withPhishList(withSharedSites(createScorer({ model, psl, pslPrivate, knownSites })), phishList), brandDomains: model.brand_domains };
 }
 const ready = loadScorer();
 
@@ -97,7 +98,7 @@ async function writeSession(key, value) {
 
 async function showBadge(tabId, result) {
   const alert = (await readSession(ALERT_KEY, {}))[tabId];
-  const text = alert ? "!" : result.level === "allowlisted" ? "" : String(result.score);
+  const text = alert ? "!" : result.level === "allowlisted" ? "" : result.level === "unclear" ? "?" : String(result.score);
   await api.action.setBadgeText({ tabId, text });
   await api.action.setBadgeBackgroundColor({ tabId, color: COLORS[alert ?? result.level] });
 }

@@ -19,6 +19,7 @@ and checks things the unit tests cannot reach:
   7. A page that changes its address without reloading keeps its page warnings in the popup.
   8. A fake captcha added after the page loads, a wallet recovery phrase box and a card field on http are flagged;
      an article that only mentions the same words is not.
+  9. An ordinary shared document link says "can't tell from the link" in the popup and on the badge, not a score.
 
 Playwright and Chrome must be installed (pip install playwright; Chrome at /usr/bin/google-chrome,
 or pass --chrome). Pages use made-up data only. Exit code 1 if anything fails.
@@ -225,6 +226,20 @@ def main():
         real = badge_pixels(page)
         check("a real hover shows the badge", real > before + 200, f"badge pixels {real}")
         page.screenshot(path=str(Path(tempfile.gettempdir()) / "phishseeker_hover.png"))
+        page.close()
+
+        # 9. a shared document link: the popup is asked about its address, nothing is opened on the internet
+        shared = "https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+        page = open_page(f"{base}/plain")
+        tid = tab_ids[f"{base}/plain"]
+        popup = ctx.new_page()
+        popup.add_init_script(f"chrome.tabs.query = async () => [{{id: {tid}, url: {shared!r}}}];")
+        popup.goto(f"chrome-extension://{ext_id}/popup/popup.html")
+        popup.wait_for_timeout(2000)  # the worker waits up to a second for the page's own answer
+        said = popup.inner_text("#level"), popup.inner_text("#score"), sw.evaluate(f"chrome.action.getBadgeText({{tabId: {tid}}})")
+        check("a shared document link says it can't tell instead of a score", said == ("Can't tell from the link", "?", "?"), f"{said}")
+        popup.screenshot(path=str(Path(tempfile.gettempdir()) / "phishseeker_unclear.png"))
+        popup.close()
         page.close()
 
         # 3 and 4. popup reads a result, Trust stores the site and the next check says so

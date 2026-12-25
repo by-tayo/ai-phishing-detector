@@ -129,7 +129,8 @@
     shadow.append(badge);
     document.documentElement.append(host);
 
-    const colors = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a" };
+    const colors = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a", unclear: "#57606a" };
+    const labels = { allowlisted: "Allowlisted", unclear: "Can't tell from the link" };
     const cache = new Map();
     let timer;
     let current = null;
@@ -137,7 +138,7 @@
     function show(link, result) {
       if (current !== link || !result) return;
       badge.style.background = colors[result.level] || colors.suspicious;
-      badge.textContent = `${result.level === "allowlisted" ? "Allowlisted" : `Risk ${result.score}/100 · ${result.level}`}${result.reasons[0] ? ` — ${result.reasons[0]}` : ""}`;
+      badge.textContent = `${labels[result.level] ?? `Risk ${result.score}/100 · ${result.level}`}${result.reasons[0] ? ` — ${result.reasons[0]}` : ""}`;
       const box = link.getBoundingClientRect();
       host.style.left = `${Math.max(4, Math.min(box.left, innerWidth - 300))}px`;
       host.style.top = `${box.bottom + 6 > innerHeight - 50 ? Math.max(4, box.top - 40) : box.bottom + 6}px`;

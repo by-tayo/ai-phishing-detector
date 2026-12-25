@@ -37,7 +37,7 @@ All links are from websites the new model never saw in training. Sample sizes an
 
 ## Known limits
 
-* **Ordinary Google Docs, Drive, SharePoint and short links are often rated "likely phishing"**, because anyone can publish there and the model only sees the link.
+* **For shared documents, forms and short links (Google Docs, Drive, SharePoint, Dropbox, bit.ly and similar), the extension says "can't tell from the link"** unless another check finds something. The link alone gives nothing away, so phishing behind one gets that answer too. The API still scores these links and often rates them too high.
 * About 3 in 10 recent phishing links from new websites are missed, and so are 15 of 36 reworded phishing emails.
 * The email test sets are small and made up, and the email weights were chosen on the first one, so that row is slightly optimistic.
 * PhishSeeker warns. It never blocks a page.
