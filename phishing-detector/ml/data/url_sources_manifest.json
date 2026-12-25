@@ -1,0 +1,13 @@
+{
+  "built": "2026-12-25",
+  "phishtank_sha256": "390bf40be3f5b41a9afbb559adf068f1f294e60bf325327fd4d1090e233af764",
+  "tranco_list": "P5W4J",
+  "tranco_sha256": "4983d6b268b95661f0eacdc2860192b61e240c5453d023af92ace4e22400a0c4",
+  "max_per_site": 20,
+  "rows": {
+    "phishtank_test": 1664,
+    "phishtank_train": 6642,
+    "tranco_test": 1673,
+    "tranco_train": 6633
+  }
+}

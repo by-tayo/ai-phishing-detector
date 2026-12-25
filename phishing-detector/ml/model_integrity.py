@@ -31,7 +31,6 @@ MANIFEST_PATH = ML_DIR / "model_hashes.json"
 MODEL_FILES = (
     "phishing_model.pkl",
     "email_phishing_model.pkl",
-    "email_phishing_model_xgb.pkl",
     "email_vectorizer.pkl",
 )
 

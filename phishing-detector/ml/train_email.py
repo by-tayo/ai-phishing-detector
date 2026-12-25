@@ -1,36 +1,32 @@
+"""Train the email text model: TF-IDF words and word pairs with logistic regression.
+
+Needs data/email_sources_dataset.csv, built by data/build_email_sources.py. Only its training rows are used, for
+the vocabulary as well as the model, so evaluate_email.py can test the saved files on rows neither has seen.
+C and the class weights were picked by cross-validation on the training rows.
+
+Run from the repo root:  python phishing-detector/ml/train_email.py
+"""
+from pathlib import Path
+
 import joblib
-from preprocess_email import load_and_preprocess
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier
 
-import xgboost as xgb
+ML_DIR = Path(__file__).resolve().parent
 
 
-X_train, X_test, y_train, y_test, vectorizer = load_and_preprocess("ml/data/email_dataset.csv")
+def main() -> None:
+    df = pd.read_csv(ML_DIR / "data" / "email_sources_dataset.csv")
+    train = df[df["split"] == "train"]
+    vectorizer = TfidfVectorizer(max_features=10000, ngram_range=(1, 2), stop_words="english", min_df=2,
+                                 sublinear_tf=True)
+    model = LogisticRegression(max_iter=2000, C=10, class_weight="balanced")
+    model.fit(vectorizer.fit_transform(train["text"]), train["label"])
+    joblib.dump(model, ML_DIR / "email_phishing_model.pkl")
+    joblib.dump(vectorizer, ML_DIR / "email_vectorizer.pkl")
+    print(f"Trained on {len(train):,} emails. Now run model_integrity.py --update, then evaluate_email.py.")
 
-lr_model = LogisticRegression(max_iter=1000)
-lr_model.fit(X_train, y_train)
 
-rf_model = RandomForestClassifier(n_estimators=200, random_state=42)
-rf_model.fit(X_train, y_train)
-
-xgb_model = xgb.XGBClassifier(
-    n_estimators=200,
-    max_depth=6,
-    learning_rate=0.1,
-    eval_metric="logloss",
-    random_state=42,
-)
-
-xgb_model.fit(
-    X_train,
-    y_train,
-    eval_set=[(X_test, y_test)],
-    verbose=50,
-)
-
-joblib.dump(rf_model, "ml/email_phishing_model.pkl")
-joblib.dump(vectorizer, "ml/email_vectorizer.pkl")
-joblib.dump(xgb_model, "ml/email_phishing_model_xgb.pkl")
-
-print("Email model training completed successfully")
+if __name__ == "__main__":
+    main()

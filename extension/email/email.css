@@ -21,5 +21,6 @@ ul { margin: 6px 0; padding-left: 20px; }
 li { margin: 4px 0; word-break: break-word; }
 .notes { color: #57606a; font-size: 13px; }
 [data-level="safe"] { --color: var(--safe); }
+[data-level="unclear"] { --color: #57606a; }
 [data-level="suspicious"] { --color: var(--suspicious); }
 [data-level="dangerous"] { --color: var(--dangerous); }

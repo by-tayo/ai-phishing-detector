@@ -5,15 +5,30 @@ import { analyzeEmail, MAX_INPUT_CHARS } from "./emailcheck.js";
 import { createScorer } from "./scorer.js";
 import { createWindowLimiter } from "./throttle.js";
 import { analyzeDownload } from "./downloadcheck.js";
+import { withSharedSites } from "./sharedsites.js";
+import { createPhishList, LIST_ORIGINS, withPhishList } from "./phishlist.js";
 
-const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a" };
+const COLORS = { safe: "#2e7d32", suspicious: "#b45309", dangerous: "#c62828", allowlisted: "#546e7a", unclear: "#57606a" };
 const MAX_URL_LENGTH = 2048;
 
-// Everything the model needs ships inside the extension: no network is used.
+// Off until the person turns it on in settings, which is when Chrome asks for access to PhishTank. That access is
+// the only switch, so the list can never be downloaded without it.
+const phishList = createPhishList({
+  store: api.storage.local,
+  isAllowed: () => api.permissions.contains({ origins: LIST_ORIGINS }),
+  fetch: (...args) => fetch(...args),
+});
+api.permissions.onAdded.addListener(() => { phishList.update(); });
+api.permissions.onRemoved.addListener(async () => {
+  if (!(await api.permissions.contains({ origins: LIST_ORIGINS }))) await phishList.clear();
+});
+
+// Everything the model needs ships inside the extension: scoring uses no network.
 async function loadScorer() {
   const load = (path) => fetch(api.runtime.getURL(path)).then((r) => r.json());
   const [model, psl, pslPrivate, knownSites] = await Promise.all([load("model/model.json"), load("model/psl.json"), load("model/psl_private.json"), load("model/known_sites.json")]);
-  return { scorer: createScorer({ model, psl, pslPrivate, knownSites }), brandDomains: model.brand_domains };
+  await phishList.load().catch(() => {});
+  return { scorer: withPhishList(withSharedSites(createScorer({ model, psl, pslPrivate, knownSites })), phishList), brandDomains: model.brand_domains };
 }
 const ready = loadScorer();
 
@@ -42,6 +57,7 @@ function isWebUrl(url) {
 
 async function evaluate(url, snapshot) {
   const { scorer, brandDomains } = await ready;
+  api.permissions.contains({ origins: LIST_ORIGINS }).then((on) => { if (on) phishList.refreshIfOld(); }).catch(() => {});
   const settings = await getSettings();
   // Per site, not per registered domain: allowing one blog on blogspot.com must not allow every blogspot.com blog.
   const domain = scorer.siteKey(url);
@@ -82,7 +98,7 @@ async function writeSession(key, value) {
 
 async function showBadge(tabId, result) {
   const alert = (await readSession(ALERT_KEY, {}))[tabId];
-  const text = alert ? "!" : result.level === "allowlisted" ? "" : String(result.score);
+  const text = alert ? "!" : result.level === "allowlisted" ? "" : result.level === "unclear" ? "?" : String(result.score);
   await api.action.setBadgeText({ tabId, text });
   await api.action.setBadgeBackgroundColor({ tabId, color: COLORS[alert ?? result.level] });
 }
@@ -130,6 +146,14 @@ const handlers = {
     await saveResult(message.tabId, result);
     await showBadge(message.tabId, result);
     return result;
+  },
+
+  // For the settings page: how many pages are on the list and when it was downloaded. update: download it now.
+  async "phish-list"(message, sender) {
+    if (sender.url !== api.runtime.getURL("options/options.html")) return null;
+    await ready;
+    if (message.update === true) await phishList.update();
+    return phishList.status();
   },
 
   // The warnings about risky downloads, for the popup only.

@@ -383,12 +383,12 @@ export function analyzeEmail(raw, { scorer, brandDomains }) {
   for (const url of urls.slice(0, MAX_LINKS_SCORED)) {
     try {
       const scored = scorer.scoreUrl(url);
-      links.push({ url, probability: scored.probability, known: scored.known, reasons: scored.reasons });
+      links.push({ url, probability: scored.probability, known: scored.known, unclear: Boolean(scored.unclear), reasons: scored.reasons });
     } catch {
       // a link the scorer cannot parse is skipped rather than failing the whole check
     }
   }
-  links.sort((a, b) => b.probability - a.probability);
+  links.sort((a, b) => b.probability - a.probability || b.unclear - a.unclear);
   const worst = links[0];
   const urlReasons = [];
   if (worst && worst.probability >= 0.5) urlReasons.push(`A link scores ${round(worst.probability)}/100 on the URL check: ${worst.url.slice(0, 80)}`);
@@ -396,14 +396,14 @@ export function analyzeEmail(raw, { scorer, brandDomains }) {
 
   // known: false on purpose. The page checks weigh wording down on trusted sites, but a trusted link
   // says nothing about whether the sender is real, so email wording and sender checks keep full weight.
-  const combined = combine({ probability: worst ? worst.probability : 0, known: false, reasons: urlReasons }, signals);
+  const combined = combine({ probability: worst ? worst.probability : 0, known: false, unclear: links.some((l) => l.unclear), reasons: urlReasons }, signals);
   const { urlScore, pageScore, known, ...rest } = combined;
 
   return {
     ...rest,
     linkScore: urlScore,
     wordingScore: pageScore,
-    links: links.slice(0, 10).map((l) => ({ url: l.url, score: round(l.probability), known: l.known })),
+    links: links.slice(0, 10).map((l) => ({ url: l.url, score: round(l.probability), known: l.known, unclear: l.unclear })),
     linkCount: urls.length,
     authentication,
     hasHeaders: message.hasHeaders,

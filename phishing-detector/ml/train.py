@@ -1,3 +1,12 @@
+"""Train the URL model on four sources and test it on websites it never saw.
+
+Needs three files, built by data/build_dataset.py, data/build_url_sources.py and data/build_link_sources.py.
+About one website in five is held back for testing (`split_of`). The same settings are also trained on the 2021
+set alone, on the same split, so the effect of the new data can be seen. The saved model is the one that was
+tested: it is not refit on the test websites, so evaluate_new_sources.py stays a fair test of the committed file.
+
+Run from the repo root:  python phishing-detector/ml/train.py
+"""
 from __future__ import annotations
 
 import json
@@ -10,22 +19,24 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
-from sklearn.model_selection import GroupKFold, GroupShuffleSplit
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.preprocessing import FunctionTransformer, MaxAbsScaler
-from xgboost import XGBClassifier
 
 ML_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(ML_DIR))
-from preprocess import ( 
+sys.path.insert(0, str(ML_DIR / "data"))
+from build_url_sources import split_of  # noqa: E402
+from preprocess import (  # noqa: E402
     MODEL_PATH, known_domain, lexical_matrix, normalize_many, registered_domain,
 )
 
-DATA = ML_DIR / "data" / "final_dataset.csv"
+DATA_DIR = ML_DIR / "data"
+BENCHMARK = DATA_DIR / "final_dataset.csv"
+ADDED = (DATA_DIR / "url_sources_dataset.csv", DATA_DIR / "link_sources_dataset.csv")
 MODEL_OUT = MODEL_PATH
 METRICS_OUT = ML_DIR / "model_metrics.json"
 PLOT_OUT = ML_DIR.parent / "confusion_matrix.png"
-SEED = 42
 
 HARD_CASES = [
     ("https://github.com/by-tayo/ai-phishing-detector", 0),
@@ -42,7 +53,11 @@ HARD_CASES = [
 ]
 
 
-def build_pipeline(classifier) -> Pipeline:
+def build_pipeline() -> Pipeline:
+    """Logistic regression, because the extension runs the same model in JavaScript.
+
+    C and the class weights were picked by cross-validation on the training websites only.
+    """
     features = FeatureUnion([
         ("chars", Pipeline([
             ("normalize", FunctionTransformer(normalize_many)),
@@ -54,15 +69,27 @@ def build_pipeline(classifier) -> Pipeline:
             ("scale", MaxAbsScaler()),
         ])),
     ])
-    return Pipeline([("features", features), ("model", classifier)])
+    return Pipeline([("features", features),
+                     ("model", LogisticRegression(max_iter=3000, C=4.0, class_weight="balanced"))])
 
 
-CANDIDATES = {
-    "logistic_regression": lambda: LogisticRegression(max_iter=3000, C=4.0),
-    "xgboost": lambda: XGBClassifier(n_estimators=400, max_depth=6, learning_rate=0.1,
-                                     subsample=0.9, colsample_bytree=0.5,
-                                     eval_metric="logloss", random_state=SEED, n_jobs=-1),
-}
+def load_data() -> pd.DataFrame:
+    """Every URL with its label, source, website, split and known-site result."""
+    missing = [p.name for p in (BENCHMARK, *ADDED) if not p.exists()]
+    if missing:
+        sys.exit(f"Missing {', '.join(missing)} in {DATA_DIR}. Run the build scripts there first.")
+    frames = [pd.read_csv(BENCHMARK)[["url", "label"]].assign(source="benchmark_2021")]
+    frames += [pd.read_csv(p)[["url", "label", "source"]] for p in ADDED]
+    df = pd.concat(frames).dropna(subset=["url", "label"]).drop_duplicates("url").reset_index(drop=True)
+    df["label"] = df["label"].astype(int)
+    df["site"] = df["url"].map(registered_domain)
+    df["split"] = df["url"].map(split_of)
+    df["known"] = df["url"].map(known_domain)
+    return df
+
+
+def fit(rows: pd.DataFrame) -> Pipeline:
+    return build_pipeline().fit(rows["url"].to_numpy(), rows["label"].to_numpy())
 
 
 def scores(y_true, y_pred) -> dict:
@@ -74,7 +101,17 @@ def scores(y_true, y_pred) -> dict:
     }
 
 
-def save_confusion_matrix(cm, model_name: str) -> None:
+def errors_by_source(rows: pd.DataFrame, pred: np.ndarray) -> dict:
+    """Missed phishing and false alarms counted for each source, because one average hides weak spots."""
+    result = {}
+    for (source, label), idx in rows.groupby(["source", "label"]).indices.items():
+        wrong = int((pred[idx] != label).sum())
+        result[f"{source}_{'missed' if label else 'false_alarms'}"] = {
+            "count": wrong, "of": len(idx), "rate": round(wrong / len(idx), 4)}
+    return result
+
+
+def save_confusion_matrix(cm) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -90,62 +127,41 @@ def save_confusion_matrix(cm, model_name: str) -> None:
                     color="white" if cm[i][j] > max(map(max, cm)) / 2 else "black")
     ax.set_xlabel("Predicted")
     ax.set_ylabel("Actual")
-    ax.set_title(f"URL model ({model_name}) on unseen websites")
+    ax.set_title("URL model on unseen websites")
     fig.tight_layout()
     fig.savefig(PLOT_OUT, dpi=150)
     plt.close(fig)
 
 
 def main() -> None:
-    if not DATA.exists():
-        sys.exit(f"Missing {DATA}. Run ml/data/build_dataset.py first.")
+    df = load_data()
+    train, test = (df[df["split"] == s].reset_index(drop=True) for s in ("train", "test"))
+    assert not set(train["site"]) & set(test["site"]), "a website is in both train and test"
+    print(f"{len(df):,} URLs from {df['site'].nunique():,} different websites, {len(test):,} held back for testing\n")
 
-    df = pd.read_csv(DATA).dropna(subset=["url", "label"])
-    df["group"] = df["url"].map(registered_domain)
-    X, y, groups = df["url"].to_numpy(), df["label"].astype(int).to_numpy(), df["group"].to_numpy()
-    print(f"{len(df):,} URLs from {df['group'].nunique():,} different websites\n")
+    fold_f1 = []
+    for tr, va in GroupKFold(n_splits=5).split(train, groups=train["site"]):
+        pred = fit(train.iloc[tr]).predict(train["url"].to_numpy()[va])
+        fold_f1.append(f1_score(train["label"].to_numpy()[va], pred))
+    print(f"5-fold CV  F1 {np.mean(fold_f1):.3f} ± {np.std(fold_f1):.3f}")
 
-    train_idx, test_idx = next(GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=SEED)
-                               .split(X, y, groups))
-    shared = set(groups[train_idx]) & set(groups[test_idx])
-    assert not shared, f"websites in both train and test: {list(shared)[:5]}"
-
-    cv_results = {}
-    for name, make in CANDIDATES.items():
-        fold_f1 = []
-        for tr, va in GroupKFold(n_splits=5).split(X[train_idx], y[train_idx], groups[train_idx]):
-            pipe = build_pipeline(make())
-            pipe.fit(X[train_idx][tr], y[train_idx][tr])
-            fold_f1.append(f1_score(y[train_idx][va], pipe.predict(X[train_idx][va])))
-        cv_results[name] = {"f1_mean": round(float(np.mean(fold_f1)), 4),
-                            "f1_std": round(float(np.std(fold_f1)), 4)}
-        print(f"5-fold CV  {name:<20} F1 {np.mean(fold_f1):.3f} ± {np.std(fold_f1):.3f}")
-    best = max(cv_results, key=lambda n: cv_results[n]["f1_mean"])
-    print(f"\nBest: {best}")
-
-    pipe = build_pipeline(CANDIDATES[best]())
-    pipe.fit(X[train_idx], y[train_idx])
-    pred = pipe.predict(X[test_idx])
-    test_scores = scores(y[test_idx], pred)
-    tn, fp, fn, tp = confusion_matrix(y[test_idx], pred, labels=[0, 1]).ravel()
-    print(f"\nHeld-out test ({len(test_idx):,} URLs from websites never seen in training):")
-    for k, v in test_scores.items():
-        print(f"  {k:<10} {v:.2%}")
-    print(f"  safe URLs wrongly flagged: {fp}   phishing URLs missed: {fn}")
-    save_confusion_matrix([[tn, fp], [fn, tp]], best)
-
-    known = np.array([known_domain(u) for u in X[test_idx]])
+    y, known = test["label"].to_numpy(), test["known"].to_numpy()
+    before_pred = fit(train[train["source"] == "benchmark_2021"]).predict(test["url"].to_numpy())
+    pipe = fit(train)
+    pred = pipe.predict(test["url"].to_numpy())
     pred_known = np.where(known, 0, pred)
-    known_scores = scores(y[test_idx], pred_known)
-    _, fp_k, fn_k, _ = confusion_matrix(y[test_idx], pred_known, labels=[0, 1]).ravel()
-    print(f"\nWith the known-domain check ({int(known.sum())} test URLs on well-known domains):")
-    if known.sum() == 0:
-        print("  (top_domains.txt not built yet, so nothing changes)")
-    for k, v in known_scores.items():
-        print(f"  {k:<10} {v:.2%}")
-    print(f"  safe URLs wrongly flagged: {fp_k}   phishing URLs missed: {fn_k}")
+    before = errors_by_source(test, np.where(known, 0, before_pred))
+    after = errors_by_source(test, pred_known)
 
-    print("\nHard cases with the known-domain check (✓ = correct):")
+    print("\nHeld-out websites, with the known-site check:   2021 set only   all sources")
+    for name in after:
+        print(f"  {name:<42} {before[name]['rate']:>12.1%} {after[name]['rate']:>13.1%}   of {after[name]['of']:,}")
+    tn, fp, fn, tp = (int(v) for v in confusion_matrix(y, pred).ravel())
+    fp_known, fn_known = int((pred_known[y == 0] == 1).sum()), int((pred_known[y == 1] == 0).sum())
+    print(f"  accuracy {accuracy_score(y, pred):.2%}, with the known-site check {accuracy_score(y, pred_known):.2%}")
+    save_confusion_matrix([[tn, fp], [fn, tp]])
+
+    print("\nHard cases with the known-site check (✓ = correct):")
     hard_ok = 0
     for url, want in HARD_CASES:
         p = 0.0 if known_domain(url) else float(pipe.predict_proba([url])[0][1])
@@ -154,23 +170,21 @@ def main() -> None:
         print(f"  {'✓' if ok else '✗'} {'PHISH' if p >= 0.5 else 'safe ':5} {p:5.1%}  {url}")
     print(f"  {hard_ok}/{len(HARD_CASES)} correct")
 
-    final = build_pipeline(CANDIDATES[best]())
-    final.fit(X, y)
-    joblib.dump(final, MODEL_OUT)
-
-    metrics = {
-        "dataset": "Hannousse & Yahiouche (2021) via Hugging Face pirocheto/phishing-url (CC BY 4.0)",
-        "urls": int(len(df)), "websites": int(df["group"].nunique()),
+    joblib.dump(pipe, MODEL_OUT)
+    METRICS_OUT.write_text(json.dumps({
+        "dataset": "Hannousse & Yahiouche (2021), PhishTank, Tranco and two curated link lists (docs/DATA_SOURCES.md)",
+        "urls": len(train), "websites": int(train["site"].nunique()),
         "split": "grouped by registered domain; no website in both train and test",
-        "model": best, "cross_validation": cv_results,
-        "held_out_test": {**test_scores, "test_urls": int(len(test_idx)),
-                          "false_positives": int(fp), "false_negatives": int(fn)},
-        "held_out_test_with_known_domains": {**known_scores, "known_domain_urls": int(known.sum()),
-                                             "false_positives": int(fp_k), "false_negatives": int(fn_k)},
+        "model": "logistic_regression",
+        "cross_validation": {"f1_mean": round(float(np.mean(fold_f1)), 4), "f1_std": round(float(np.std(fold_f1)), 4)},
+        "held_out_test": {**scores(y, pred), "test_urls": len(test), "false_positives": fp, "false_negatives": fn},
+        "held_out_test_with_known_domains": {**scores(y, pred_known), "known_domain_urls": int(known.sum()),
+                                             "false_positives": fp_known, "false_negatives": fn_known},
+        "held_out_errors_by_source": after,
+        "held_out_errors_by_source_2021_set_only": before,
         "hard_cases_correct": f"{hard_ok}/{len(HARD_CASES)}",
-    }
-    METRICS_OUT.write_text(json.dumps(metrics, indent=2))
-    print(f"\nSaved {MODEL_OUT.name} and {METRICS_OUT.name} in {ML_DIR}, and {PLOT_OUT.name}")
+    }, indent=2) + "\n")
+    print(f"\nSaved {MODEL_OUT.name}, {METRICS_OUT.name} and {PLOT_OUT.name}")
 
 
 if __name__ == "__main__":

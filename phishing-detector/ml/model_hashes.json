@@ -1,6 +1,5 @@
 {
-  "email_phishing_model.pkl": "6394850428daab591b3fe1ce0b2a7c564a47e37e0bc247fa80e1c65ec0c42cb2",
-  "email_phishing_model_xgb.pkl": "e2c3bda0681dc28505fbbfea809466ecee42a63aec6aa04a044ec159cc0b1cc8",
-  "email_vectorizer.pkl": "044179c6de48abf92c33bca17a53b3d8ab83c955c2fc05b4d26a7a8a050371f6",
-  "phishing_model.pkl": "ce088ca90a9cd0497ddc851745598687cc9f82e5fcede52fcf741090fbe5747f"
+  "email_phishing_model.pkl": "6a62efc675b93bd4cfbce6af31e0dcab8866f0bcff4d3c9ddb3845fc334bc08f",
+  "email_vectorizer.pkl": "70c4c29b00785520e8595b2a3ae79c3523fa77af7e846c369609cb48d76d7bd9",
+  "phishing_model.pkl": "aef22559c9fbb0bc8f365e1837ce7b0296e2d7f72a6a54f7b5b5eb5361416ec9"
 }

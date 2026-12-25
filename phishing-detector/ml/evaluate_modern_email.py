@@ -1,11 +1,11 @@
 """Check the email model on modern legitimate and phishing email.
 
-The email model was trained on Enron (about 2001, legitimate) and Nazario
-(phishing), so it may partly have learned the era, not phishing. This runs it
+The email model was trained mostly on old spam and old legitimate mail (see
+docs/DATA_SOURCES.md), so it may have learned the era or spam, not phishing. This runs it
 on a small hand-written set of present-day emails (receipts, newsletters,
 2FA codes, bank alerts that legitimately say "verify", and current phishing
 styles). It is a smoke test for era bias, not a benchmark: the set is small and
-written by the project author.
+made up for this project, not real mail.
 
 Run from the repo root:  python phishing-detector/ml/evaluate_modern_email.py
 """

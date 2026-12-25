@@ -17,6 +17,9 @@ and checks things the unit tests cannot reach:
      or reads the downloaded files.
   6. A page that never stops changing (a clock) and then adds a password form is still checked.
   7. A page that changes its address without reloading keeps its page warnings in the popup.
+  8. A fake captcha added after the page loads, a wallet recovery phrase box and a card field on http are flagged;
+     an article that only mentions the same words is not.
+  9. An ordinary shared document link says "can't tell from the link" in the popup and on the badge, not a score.
 
 Playwright and Chrome must be installed (pip install playwright; Chrome at /usr/bin/google-chrome,
 or pass --chrome). Pages use made-up data only. Exit code 1 if anything fails.
@@ -65,6 +68,16 @@ setTimeout(() => {
 <p><a id="real" href="http://paypa1-verify.com/login">real hover target</a></p>
 <p><a id="fake" href="http://paypa1-verify.com/signin">synthetic hover target</a></p>
 </body>""",
+    "/fake-captcha": """<!doctype html><title>Check</title><p>Loading</p>
+<script>setTimeout(() => {
+  const d = document.createElement("div");
+  d.innerHTML = "<h2>Verify you are human</h2><p>Press Windows + R</p><p>Press Ctrl + V</p><p>Press Enter</p>";
+  document.body.appendChild(d);
+}, 3000);</script>""",
+    "/wallet": """<!doctype html><title>Wallet</title><label for="w">Your secret recovery phrase</label><textarea id="w"></textarea>
+<input autocomplete="cc-number">""",
+    "/article": """<!doctype html><title>Tips</title><input type="search"><input type="text" placeholder="Your email">
+<p>Windows + R opens Run and Ctrl + V pastes. Never type your recovery phrase into a website.</p>""",
     "/plain": "<!doctype html><title>Plain</title><p>hello</p>",
     "/downloads": """<!doctype html><title>Files</title><body>
 <a id="bad" href="/files/invoice.pdf.exe" download>invoice</a>
@@ -188,6 +201,18 @@ def main():
               page.url.endswith("/push-moved") and any("different website" in r for r in (result or {}).get("reasons", [])))
         page.close()
 
+        # 8. paste-a-command, recovery phrase and card field
+        for path, wait, wanted in (("/fake-captcha", 6000, ["paste a command"]),
+                                   ("/wallet", 1500, ["recovery phrase", "payment card"]), ("/article", 1500, [])):
+            url = f"{base}{path}"
+            page = open_page(url)
+            page.wait_for_timeout(wait)
+            _, result = popup_result(url)
+            found = [w for w in ("paste a command", "recovery phrase", "payment card")
+                     if any(w in r for r in (result or {}).get("reasons", []))]
+            check(f"{path} raises {wanted or 'none of the new warnings'}", bool(result) and found == wanted, f"found {found}")
+            page.close()
+
         # 2. hover badge, real and made-up
         page = open_page(f"{base}/hover")
         page.wait_for_timeout(500)
@@ -201,6 +226,20 @@ def main():
         real = badge_pixels(page)
         check("a real hover shows the badge", real > before + 200, f"badge pixels {real}")
         page.screenshot(path=str(Path(tempfile.gettempdir()) / "phishseeker_hover.png"))
+        page.close()
+
+        # 9. a shared document link: the popup is asked about its address, nothing is opened on the internet
+        shared = "https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+        page = open_page(f"{base}/plain")
+        tid = tab_ids[f"{base}/plain"]
+        popup = ctx.new_page()
+        popup.add_init_script(f"chrome.tabs.query = async () => [{{id: {tid}, url: {shared!r}}}];")
+        popup.goto(f"chrome-extension://{ext_id}/popup/popup.html")
+        popup.wait_for_timeout(2000)  # the worker waits up to a second for the page's own answer
+        said = popup.inner_text("#level"), popup.inner_text("#score"), sw.evaluate(f"chrome.action.getBadgeText({{tabId: {tid}}})")
+        check("a shared document link says it can't tell instead of a score", said == ("Can't tell from the link", "?", "?"), f"{said}")
+        popup.screenshot(path=str(Path(tempfile.gettempdir()) / "phishseeker_unclear.png"))
+        popup.close()
         page.close()
 
         # 3 and 4. popup reads a result, Trust stores the site and the next check says so

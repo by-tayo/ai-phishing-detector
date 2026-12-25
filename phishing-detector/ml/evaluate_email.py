@@ -10,14 +10,21 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 import matplotlib.pyplot as plt
+import pandas as pd
 import seaborn as sns
 from model_integrity import load_verified
-from preprocess_email import load_and_preprocess
 
-METRICS_OUT = Path(__file__).resolve().parent / "email_model_metrics.json"
+ML_DIR = Path(__file__).resolve().parent
+METRICS_OUT = ML_DIR / "email_model_metrics.json"
 
-model = load_verified(Path(__file__).resolve().parent / "email_phishing_model.pkl")
-X_train, X_test, y_train, y_test, _ = load_and_preprocess("ml/data/email_dataset.csv")
+# The model only works with the vectorizer it was trained with, so load both. Never fit a new one here.
+model = load_verified(ML_DIR / "email_phishing_model.pkl")
+vectorizer = load_verified(ML_DIR / "email_vectorizer.pkl")
+
+# The rows train_email.py leaves out. evaluate_new_sources.py shows the same rows source by source.
+df = pd.read_csv(ML_DIR / "data" / "email_sources_dataset.csv")
+test = df[df["split"] == "test"]
+X_test, y_test = vectorizer.transform(test["text"]), test["label"]
 
 y_pred = model.predict(X_test)
 
@@ -38,7 +45,7 @@ METRICS_OUT.write_text(json.dumps({
     "recall": recall,
     "f1": f1,
     "test_emails": len(y_test),
-}, indent=2))
+}, indent=2) + "\n")
 
 cm = confusion_matrix(y_test, y_pred)
 sns.heatmap(
@@ -53,5 +60,4 @@ plt.title("Confusion Matrix — Email Text Detector")
 plt.ylabel("Actual")
 plt.xlabel("Predicted")
 plt.tight_layout()
-plt.savefig("confusion_matrix_email_text.png")
-plt.show()
+plt.savefig(ML_DIR.parent / "confusion_matrix_email_text.png")

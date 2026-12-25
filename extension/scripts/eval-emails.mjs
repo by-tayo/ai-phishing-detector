@@ -11,11 +11,12 @@ import { fileURLToPath } from "node:url";
 import { analyzeEmail } from "../src/emailcheck.js";
 import { THRESHOLDS } from "../src/scoring.js";
 import { createScorer } from "../src/scorer.js";
+import { withSharedSites } from "../src/sharedsites.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const model = read("model/model.json");
-const scorer = createScorer({ model, psl: read("model/psl.json"), pslPrivate: read("model/psl_private.json"), knownSites: read("model/known_sites.json") });
+const scorer = withSharedSites(createScorer({ model, psl: read("model/psl.json"), pslPrivate: read("model/psl_private.json"), knownSites: read("model/known_sites.json") }));
 const helpers = { scorer, brandDomains: model.brand_domains };
 
 const args = process.argv.slice(2);

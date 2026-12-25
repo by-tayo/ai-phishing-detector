@@ -1,5 +1,8 @@
 from datasets import load_dataset
 
+# Pinned so a later change to the Hugging Face copy cannot change the training data unnoticed.
+REVISION = "34085a032c123ca237f314a01a67909cdea35e34"
+
 LABEL_MAP = {
     "Phishing Email": 1,
     "Safe Email": 0,
@@ -7,7 +10,7 @@ LABEL_MAP = {
 
 
 def build_email_dataset(output_path: str = "ml/data/email_dataset.csv"):
-    dataset = load_dataset("zefang-liu/phishing-email-dataset", split="train")
+    dataset = load_dataset("zefang-liu/phishing-email-dataset", revision=REVISION, split="train")
     df = dataset.to_pandas()
 
     df = df.rename(columns={"Email Text": "text", "Email Type": "label"})
