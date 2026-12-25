@@ -28,6 +28,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy the backend application and the ML models and scripts
 COPY phishing-detector/backend/ ./backend/
 COPY phishing-detector/ml/ ./ml/
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 
 # Run as an unprivileged user
 RUN useradd --system --no-create-home appuser

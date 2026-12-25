@@ -119,6 +119,7 @@ ai-phishing-detector/
 ├── Dockerfile                           # API container (build from the repo root)
 ├── .dockerignore
 ├── LICENSE                              # MIT
+├── THIRD_PARTY_NOTICES.md              # Licenses of bundled lists and training data
 └── README.md
 ```
 
@@ -597,4 +598,4 @@ The first version flagged the GitHub, Amazon, Python docs, PayPal and Google URL
 
 ## 📄 License
 
-MIT. See [LICENSE](../LICENSE).
+The code is MIT, see [LICENSE](../LICENSE). Bundled lists and training data keep their own licenses, see the [third-party notices](../THIRD_PARTY_NOTICES.md).

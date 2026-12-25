@@ -11,5 +11,7 @@ const out = join(root, "dist", "chrome");
 rmSync(join(root, "dist"), { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const dir of ["src", "popup", "options", "email", "model", "icons"]) cpSync(join(root, dir), join(out, dir), { recursive: true });
+// The bundled lists need their notices wherever the extension goes.
+for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) cpSync(join(root, "..", file), join(out, file));
 writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log("built dist/chrome");
