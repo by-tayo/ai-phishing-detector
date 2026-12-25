@@ -7,6 +7,7 @@ from dash import html, dcc, Input, Output, State, callback
 import dash_bootstrap_components as dbc
 import requests
 
+from api_errors import error_message
 from explain_client import request_explanation
 
 app = dash.Dash(
@@ -173,6 +174,9 @@ def check_url(n_clicks, url, model):
             json={"text": url},
             timeout=10
         )
+        problem = error_message(response.status_code)
+        if problem:
+            return dbc.Alert(problem, color="warning")
         result = response.json()
 
         if "in_database" in result:  # Live Check returns a lookup, not a prediction
@@ -239,6 +243,9 @@ def check_email(n_clicks, raw_email):
             json={"raw_email": raw_email},
             timeout=15
         )
+        problem = error_message(response.status_code)
+        if problem:
+            return dbc.Alert(problem, color="warning")
         result = response.json()
 
         is_phishing = result.get("is_phishing", False)
@@ -254,7 +261,7 @@ def check_email(n_clicks, raw_email):
             detail_rows.append(html.P(f"Sender: {sender}"))
         if subject:
             detail_rows.append(html.P(f"Subject: {subject}"))
-        detail_rows.append(html.P(f"Confidence: {confidence_pct}"))
+        detail_rows.append(html.P(f"Phishing score: {confidence_pct}"))
 
         reasons_block = html.Div()
         if reasons:

@@ -167,7 +167,8 @@ EDGE_CASES = [
     "http://localhost:3000/login", "ftp://files.example.com/x", "mailto:someone@example.com", "javascript:alert(1)",
     "http://example.com/login-verify-secure-account-update", "http://1.2.3.4.example.com/",
     "http://0x7f.0.0.1/", "http://3232235777/", "http://paypal.tk/", "http://chase-login.top/",
-    "http://amaz0n-support.xyz/", "http://app1e.com/", "http://faceb00k.com.evil.cn/login",
+    "https://evil.example\\@paypal.com/login", "https:\\\\evil.example\\login", "http://example.com/a\\b",
+    "https://lnkd.in/abc", "https://script.google.com/macros/s/x/exec", "http://amaz0n-support.xyz/", "http://app1e.com/", "http://faceb00k.com.evil.cn/login",
 ]
 
 

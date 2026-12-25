@@ -5,6 +5,7 @@
 // Each signal's points are "risk points" combined with the URL model's score
 // in scoring.js. They are hand-set, not learned, so keep them few and explainable.
 
+import { brandMatches } from "./emailcheck.js";
 import { isIPAddress, parts } from "./urlparse.js";
 
 const SCARE_PHRASES = [
@@ -85,7 +86,7 @@ export function analyzeSnapshot(snapshot, { registeredDomain, siteKey, brandDoma
   if (hasPassword) {
     const title = (snapshot.title || "").toLowerCase();
     for (const [brand, officialDomains] of Object.entries(brandDomains)) {
-      if (title.includes(brand) && !officialDomains.includes(pageDomain)) {
+      if (brandMatches(brand, title) && !officialDomains.includes(pageDomain)) {
         add("brandTitleMismatch", `The page title mentions ${brand} but the site isn't an official ${brand} domain`);
         break;
       }

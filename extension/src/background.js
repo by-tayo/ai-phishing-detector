@@ -52,6 +52,18 @@ async function evaluate(url, snapshot) {
   return { ...combine(scorer.scoreUrl(url), signals), domain, url };
 }
 
+// Asks the tab's content script to look at the page again. Null when there is no answer (no content script, or a
+// page too busy to reply) or when the page has moved on to another address.
+const SNAPSHOT_TIMEOUT_MS = 1000;
+
+async function freshSnapshot(tabId, url) {
+  const reply = await Promise.race([
+    api.tabs.sendMessage(tabId, { type: "get-snapshot" }, { frameId: 0 }).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), SNAPSHOT_TIMEOUT_MS)),
+  ]);
+  return reply?.url === url ? sanitizeSnapshot(reply.snapshot, url) : null;
+}
+
 // A risky download puts a "!" on the tab that was in front when it started (a download has no tab of its own).
 // The marks live in session storage because the worker restarts often and would otherwise forget them.
 const ALERT_KEY = "downloadAlertTabs";
@@ -112,7 +124,9 @@ const handlers = {
     const stored = await loadResult(message.tabId);
     if (stored && stored.url === message.url) return stored;
     if (!isWebUrl(message.url)) return null;
-    const result = await evaluate(message.url, null);
+    // No result for this exact address: many sites change it without loading a new page. Look at the page again,
+    // or the page warnings would be lost.
+    const result = await evaluate(message.url, await freshSnapshot(message.tabId, message.url));
     await saveResult(message.tabId, result);
     await showBadge(message.tabId, result);
     return result;

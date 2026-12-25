@@ -1,11 +1,16 @@
+import html
 import re
 from email import message_from_string
+from email.errors import HeaderParseError
+from email.header import decode_header, make_header
 from email.utils import parseaddr
 from urllib.parse import urlsplit
 
 import tldextract
 
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
+# Also splits shared hosting, so a.github.io and b.github.io are different senders.
+_SITE_EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
 
 # Every link in an email is scored by the URL model (about 1.3 ms each), so an email with thousands of
 # distinct links would cost seconds of CPU. Only this many are scored; going over it is itself a warning sign.
@@ -55,9 +60,12 @@ GENERIC_GREETINGS = [
 # one of its real domains — otherwise it's a classic impersonation pattern.
 BRAND_DOMAINS = {
     "paypal": ["paypal.com"],
-    "amazon": ["amazon.com"],
+    "amazon": [
+        "amazon.com", "amazon.co.uk", "amazon.de", "amazon.fr", "amazon.it", "amazon.es", "amazon.ca",
+        "amazon.in", "amazon.co.jp", "amazon.com.au", "amazon.com.br", "amazon.com.mx",
+    ],
     "apple": ["apple.com", "icloud.com"],
-    "microsoft": ["microsoft.com", "outlook.com", "live.com"],
+    "microsoft": ["microsoft.com", "outlook.com", "live.com", "microsoftonline.com"],
     "google": ["google.com", "gmail.com"],
     "netflix": ["netflix.com"],
     "bank of america": ["bankofamerica.com"],
@@ -66,7 +74,7 @@ BRAND_DOMAINS = {
     "irs": ["irs.gov"],
     "docusign": ["docusign.com", "docusign.net"],
     "linkedin": ["linkedin.com"],
-    "facebook": ["facebook.com", "fb.com"],
+    "facebook": ["facebook.com", "fb.com", "facebookmail.com"],
 }
 
 
@@ -80,6 +88,28 @@ def _brand_in_name(brand: str, name_lower: str) -> bool:
     if len(brand) > 5:
         return brand in name_lower
     return re.search(rf"(?<![a-z0-9]){re.escape(brand)}(?![a-z0-9])", name_lower) is not None
+
+
+def _decode_name(name: str) -> str:
+    """Decode '=?UTF-8?B?UGF5UGFs?=' (how headers carry non-English names) to the text a mail app shows."""
+    try:
+        return str(make_header(decode_header(name)))
+    except (HeaderParseError, LookupError, ValueError):
+        return name
+
+
+_ENTITY = re.compile(r"&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});", re.IGNORECASE)
+
+
+def _decode_entities(text: str) -> str:
+    """Decode HTML entities that can hide a link ('&#104;ttps'). Only complete ones, so '?a=1&copy=2' is untouched."""
+    return _ENTITY.sub(lambda m: html.unescape(m.group(0)), text or "")
+
+
+def _clean_href(href: str) -> str:
+    """The address a browser would open: entities decoded, and 'https:/x' or 'https:\\\\x' read as 'https://x'."""
+    href = re.sub(r"[\t\r\n]", "", _decode_entities(href)).strip()
+    return re.sub(r"^(https?):[\\/]*", r"\1://", href, flags=re.IGNORECASE)
 
 
 def extract_urls(text: str) -> list:
@@ -113,14 +143,14 @@ def _strip_html_tags(text: str) -> str:
     return "".join(out)
 
 
-def _find_anchors(html: str) -> list:
+def _find_anchors(html_text: str) -> list:
     """Return (href, inner_html) for each <a ... href="..."> ... </a>, in linear time.
 
     Gives the same results as the old regex `<a\\s[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>`:
     only quoted hrefs count, a ">" may appear inside the quoted href, an anchor needs a
     closing </a>, and an <a> opened inside another anchor is part of the outer one's text.
     """
-    html = html or ""
+    html = html_text or ""
     anchors = []
     pos = 0
     while True:
@@ -177,7 +207,7 @@ def _domain_of(address: str) -> str:
 
 def _hostname(url: str) -> str:
     try:
-        return (urlsplit(url.strip()).hostname or "").lower()
+        return (urlsplit(url.strip().replace("\\", "/")).hostname or "").lower()
     except ValueError:
         return ""
 
@@ -194,10 +224,19 @@ def _same_site(host_a: str, host_b: str) -> bool:
     return site_a == site_b
 
 
-def find_mismatched_links(html: str) -> list:
+def _same_sender(domain_a: str, domain_b: str) -> bool:
+    """True if two sender domains belong to the same site, so 'marketplace.amazon.co.uk' matches 'amazon.co.uk'."""
+    def site(domain):
+        ext = _SITE_EXTRACT(domain)
+        return ".".join(p for p in (ext.domain, ext.suffix) if p) or domain
+    return site(domain_a) == site(domain_b)
+
+
+def find_mismatched_links(html_text: str) -> list:
     mismatches = []
-    for href, visible_text in _find_anchors(html):
-        visible = _strip_html_tags(visible_text).strip()
+    for href, visible_text in _find_anchors(html_text):
+        href = _clean_href(href)
+        visible = _decode_entities(_strip_html_tags(visible_text)).strip()
         visible_urls = URL_PATTERN.findall(visible)
         if not visible_urls:
             continue
@@ -241,7 +280,8 @@ def parse_authentication(msg) -> dict:
 
 
 def analyze_email(raw_email: str) -> dict:
-    raw_email = raw_email or ""
+    # Blank lines pasted above the headers would otherwise look like the end of the headers.
+    raw_email = (raw_email or "").lstrip()
     msg = message_from_string(raw_email)
 
     from_header = msg.get("From", "") or ""
@@ -249,6 +289,7 @@ def analyze_email(raw_email: str) -> dict:
     subject = msg.get("Subject", "") or ""
 
     from_name, from_addr = parseaddr(from_header)
+    from_name = _decode_name(from_name)
     _, reply_addr = parseaddr(reply_to_header)
 
     from_domain = _domain_of(from_addr)
@@ -265,7 +306,7 @@ def analyze_email(raw_email: str) -> dict:
     reasons = []
     score = 0.0
 
-    if reply_domain and from_domain and reply_domain != from_domain:
+    if reply_domain and from_domain and not _same_sender(reply_domain, from_domain):
         reasons.append(
             f"Reply-To domain ({reply_domain}) differs from From domain ({from_domain})"
         )
@@ -293,7 +334,9 @@ def analyze_email(raw_email: str) -> dict:
         reasons.append("Generic greeting used instead of a personalized name")
         score += 0.1
 
-    urls = extract_urls(body)
+    # The href list adds links the text search cannot see, such as "https:/evil.example".
+    hrefs = [url for href, _ in _find_anchors(body) for url in extract_urls(_clean_href(href))]
+    urls = list(dict.fromkeys(extract_urls(_decode_entities(body)) + hrefs))
     if len(urls) > MAX_LINKS_SCORED:
         reasons.append(
             f"Unusually many distinct links ({len(urls)}); only the first {MAX_LINKS_SCORED} were scored"
