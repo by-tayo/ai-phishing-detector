@@ -223,3 +223,43 @@ test("link shorteners and public form or page builders are never treated as well
     assert.equal(scorer.knownDomain(`https://${host}/x`), false, host);
   }
 });
+
+test("a fake captcha that says to paste a command is dangerous on an unknown site", () => {
+  for (const text of [
+    "Verify you are human. 1. Press Windows + R 2. Press Ctrl + V 3. Press Enter",
+    "I'm not a robot. Verification steps: hold the Windows key + R, then paste and hit Enter",
+    "To fix this error press Command + Space, type Terminal and press Cmd + V",
+  ]) {
+    assert.ok(ids(page({ text })).includes("pasteCommand"), text);
+  }
+  const result = combine({ probability: 0.3, known: false, reasons: [] }, analyzeSnapshot(page({ text: "Verify you are human: press Win + R, then Ctrl + V" }), helpers));
+  assert.equal(result.level, "dangerous");
+});
+
+test("ordinary pages about shortcuts, captchas or pasting are not flagged", () => {
+  for (const text of [
+    "Windows shortcuts: Windows + R opens Run, Ctrl + V pastes the clipboard",
+    "Please complete the captcha to verify you are human",
+    "Copy the code and paste it into your editor",
+  ]) {
+    assert.deepEqual(ids(page({ text })), [], text);
+  }
+});
+
+test("a page asking for a wallet recovery phrase is flagged, an article about one is not", () => {
+  assert.ok(ids(page({ asksForPhrase: true })).includes("recoveryPhrase"));
+  assert.ok(ids(page({ textInputs: 12, text: "Enter your secret recovery phrase" })).includes("recoveryPhrase"));
+  assert.deepEqual(ids(page({ textInputs: 1, text: "Never share your seed phrase with anyone" })), []);
+  assert.deepEqual(ids(page({ textInputs: 20, text: "Tax form" })), []);
+});
+
+test("a card field is flagged on http only", () => {
+  assert.ok(ids(page({ url: "http://example.org/pay", hasCardField: true })).includes("cardOnHttp"));
+  assert.deepEqual(ids(page({ hasCardField: true })), []);
+});
+
+test("sanitizeSnapshot bounds the new fields", () => {
+  const clean = sanitizeSnapshot({ hasCardField: "yes", asksForPhrase: 1, textInputs: 1e9 }, "https://a.example/");
+  assert.deepEqual([clean.hasCardField, clean.asksForPhrase, clean.textInputs], [false, false, 100]);
+  assert.equal(sanitizeSnapshot({ textInputs: "12" }, "https://a.example/").textInputs, 0);
+});

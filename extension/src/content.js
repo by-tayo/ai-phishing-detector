@@ -11,6 +11,13 @@
   const MIN_GAP_MS = 1500;
   const MAX_SENDS = 60;
   const MAX_CACHED_LINKS = 500;
+  const CARD_FIELD = 'input[autocomplete~="cc-number" i], input[name="cardnumber" i], input[name="card_number" i], input[name="ccnumber" i]';
+  const TEXT_FIELD = 'input:not([type]), input[type="text" i], input[type="password" i], textarea';
+  const PHRASE = /\b(?:seed|recovery|secret|mnemonic|backup)[\s-]+(?:recovery[\s-]+)?phrase\b/i;
+  // Wording worth another look when it appears after the page has loaded (fake captchas are often added late).
+  // No word boundaries: textContent joins neighbouring paragraphs ("Ctrl + VPress Enter"). This only decides
+  // whether to look again; pagesignals.js does the real check.
+  const LATE_WORDING = /paste|(?:ctrl|control|cmd|command|⌘)\s*\+\s*v|(?:seed|recovery|secret|mnemonic|backup)[\s-]+(?:recovery[\s-]+)?phrase/i;
   let sends = 0;
   let lastSend = 0;
   let pending = null;
@@ -37,11 +44,20 @@
     return attr === null ? location.href : resolve(attr);
   }
 
+  // A box whose own label asks for the phrase. Only labels are read, never what the person typed.
+  function asksForPhrase(fields) {
+    return fields.some((f) => PHRASE.test([f.placeholder, f.getAttribute("aria-label"), ...Array.from(f.labels ?? [], (l) => l.textContent.slice(0, 200))].join(" ")));
+  }
+
   function snapshot() {
+    const fields = Array.from(document.querySelectorAll(TEXT_FIELD)).slice(0, 100);
     const refresh = document.querySelector('meta[http-equiv="refresh" i]');
     return {
       title: document.title,
       hasPasswordField: document.querySelector('input[type="password"]') !== null,
+      hasCardField: document.querySelector(CARD_FIELD) !== null,
+      asksForPhrase: asksForPhrase(fields),
+      textInputs: fields.length,
       forms: Array.from(document.forms).slice(0, 20).map((f) => ({
         action: formAction(f),
         hasPassword: f.querySelector('input[type="password"]') !== null,
@@ -89,13 +105,16 @@
 
   // The timer is left running when more changes arrive. Restarting it on every change would mean that a page
   // which never stops changing (a clock, a ticker) is never looked at again.
-  function watchForLateLoginForms() {
+  function watchForLateChanges() {
     let timer = null;
-    new MutationObserver(() => {
+    let wording = false;
+    new MutationObserver((changes) => {
+      wording ||= changes.some((c) => Array.from(c.addedNodes).slice(0, 50).some((n) => LATE_WORDING.test((n.textContent || "").slice(0, 5000))));
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
-        if (document.querySelector('input[type="password"]')) send();
+        if (wording || document.querySelector(`input[type="password"], ${CARD_FIELD}`)) send();
+        wording = false;
       }, 700);
     }).observe(document.documentElement, { childList: true, subtree: true });
   }
@@ -157,7 +176,7 @@
     const settings = { ...defaults, ...(await api.storage.sync.get(defaults)) };
     if (settings.pageAnalysis) {
       send();
-      watchForLateLoginForms();
+      watchForLateChanges();
       watchSubmits();
     } else {
       api.runtime.sendMessage({ type: "page", snapshot: {} }).catch(() => {});

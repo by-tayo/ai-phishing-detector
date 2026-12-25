@@ -356,7 +356,7 @@ PhishSeeker (`extension/`) brings the detector into Chrome. It scores links and 
 
 * **Toolbar badge and popup:** a 0-100 risk score for the current page, a level (safe / suspicious / likely phishing) and the reasons.
 * **Hover badge:** shows the risk of a link's destination before you click it.
-* **Page checks:** password fields on unencrypted pages, password forms that post to another website or a raw IP, a brand name in a login page's title on an unrelated domain, automatic redirects, fake-alert wording and hidden cross-site frames.
+* **Page checks:** password fields on unencrypted pages, password forms that post to another website or a raw IP, a brand name in a login page's title on an unrelated domain, automatic redirects, fake-alert wording, a fake captcha that tells you to paste a command into a system window, a request for a wallet recovery phrase, a payment card field on an unencrypted page and hidden cross-site frames.
 * **Download warnings:** flags a program disguised as a document (`invoice.pdf.exe`), a name that contradicts the server's file type, risky files over plain http and downloads from links the URL model rates as dangerous. It judges the file name and link only and never opens the file, so it is not malware scanning.
 * **Trusted sites:** allowlist a site from the popup.
 * **Tested against Python:** `ml/export_js_model.py` generates the model files and a fixture of Python's own answers for about 2,000 URLs, and the JavaScript tests require the port to match.

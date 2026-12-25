@@ -20,7 +20,18 @@ const SCARE_PHRASES = [
   "verify your identity immediately",
 ];
 
+// "ClickFix": a fake captcha or error that tells the visitor to open a system window and paste a command the page
+// has already copied. All three parts must be there, so an article that only mentions a shortcut is not flagged.
+const OPENS_SYSTEM_WINDOW = /\b(?:win(?:dows)?(?:\s+(?:key|button|logo key))?|⊞)\s*(?:\+|and)\s*[rx]\b|\b(?:cmd|command|⌘)\s*\+\s*space\b/;
+const PASTES = /\b(?:ctrl|control|cmd|command|⌘)\s*\+\s*v\b|\bpaste\b/;
+const CLAIMS_A_CHECK = /not a robot|you are human|you're human|verification step|verify you|captcha|to fix (?:this|the) (?:error|issue|problem)/;
+
+const RECOVERY_PHRASE = /\b(?:seed|recovery|secret|mnemonic|backup)[\s-]+(?:recovery[\s-]+)?phrase\b/;
+
 const POINTS = {
+  pasteCommand: 60,
+  recoveryPhrase: 40,
+  cardOnHttp: 35,
   passwordOnHttp: 35,
   crossDomainPasswordForm: 30,
   passwordFormToIp: 25,
@@ -45,7 +56,7 @@ function protocolOf(url) {
 }
 
 /**
- * @param snapshot {url, title, hasPasswordField, forms:[{action, hasPassword}], iframes:[{src, hidden}], metaRefresh, text}
+ * @param snapshot {url, title, hasPasswordField, hasCardField, asksForPhrase, textInputs, forms:[{action, hasPassword}], iframes:[{src, hidden}], metaRefresh, text}
  * @param helpers {registeredDomain(url), siteKey(url), brandDomains: {brand: [domains]}}
  * @returns {{id: string, points: number, reason: string}[]}
  */
@@ -62,6 +73,10 @@ export function analyzeSnapshot(snapshot, { registeredDomain, siteKey, brandDoma
 
   if (hasPassword && pageProtocol === "http") {
     add("passwordOnHttp", "Asks for a password on a page that isn't encrypted (HTTP)");
+  }
+
+  if (snapshot.hasCardField && pageProtocol === "http") {
+    add("cardOnHttp", "Asks for a payment card on a page that isn't encrypted (HTTP)");
   }
 
   const external = (action) => {
@@ -111,6 +126,14 @@ export function analyzeSnapshot(snapshot, { registeredDomain, siteKey, brandDoma
     add("scareText", "The page uses scare wording typical of fake security alerts");
   }
 
+  if (OPENS_SYSTEM_WINDOW.test(text) && PASTES.test(text) && CLAIMS_A_CHECK.test(text)) {
+    add("pasteCommand", "The page tells you to paste a command into a system window. A real check never asks for that");
+  }
+  // 12 boxes (one per word), or a box that is itself labelled as the phrase. A help article has neither.
+  if (snapshot.asksForPhrase || (snapshot.textInputs >= 12 && RECOVERY_PHRASE.test(text))) {
+    add("recoveryPhrase", "The page asks for a wallet recovery phrase. Anyone who has it can empty the wallet");
+  }
+
   if ((snapshot.iframes || []).some((f) => f.hidden && external(f.src))) {
     add("hiddenCrossDomainIframe", "The page hides an embedded frame from another website");
   }
@@ -128,6 +151,9 @@ export function sanitizeSnapshot(raw, trustedUrl) {
     url: clip(trustedUrl || snap.url, 2048),
     title: clip(snap.title, 200),
     hasPasswordField: snap.hasPasswordField === true,
+    hasCardField: snap.hasCardField === true,
+    asksForPhrase: snap.asksForPhrase === true,
+    textInputs: Number.isInteger(snap.textInputs) ? Math.min(Math.max(snap.textInputs, 0), 100) : 0,
     forms: list(snap.forms, 20).map((f) => ({ action: clip(f?.action, 2048), hasPassword: f?.hasPassword === true })),
     iframes: list(snap.iframes, 30).map((f) => ({ src: clip(f?.src, 2048), hidden: f?.hidden === true })),
     metaRefresh: clip(snap.metaRefresh, 2048),
