@@ -140,3 +140,9 @@ def test_check_live_with_a_malformed_url_is_not_a_server_error(monkeypatch):
     response = client.post("/check-live", json={"text": "http://[abc"})
     assert response.status_code == 200
     assert response.json()["in_database"] is False
+
+
+def test_backslash_does_not_hide_the_real_website():
+    """Browsers open secure-login-verify.xyz for this link, not paypal.com."""
+    response = client.post("/predict", json={"text": "https://secure-login-verify.xyz\\@paypal.com/login"})
+    assert response.json()["is_phishing"] is True

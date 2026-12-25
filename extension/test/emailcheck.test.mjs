@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { analyzeEmail, extractUrls, findAnchors, foldText, parseAddress, parseAuthentication, parseMessage, stripTags } from "../src/emailcheck.js";
+import { analyzeEmail, cleanHref, decodeEncodedWords, decodeEntities, extractUrls, findAnchors, foldText, parseAddress, parseAuthentication, parseMessage, stripTags } from "../src/emailcheck.js";
 import { createScorer } from "../src/scorer.js";
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -197,4 +197,69 @@ test("helpers: stripTags, foldText, extractUrls, parseAddress, findAnchors", () 
   assert.deepEqual(parseAddress("bare@example.org"), { name: "", address: "bare@example.org", domain: "example.org" });
   const anchors = findAnchors('<a class="x" href="http://a.example/?q=1>2">click <b>here</b></a> <a href=\'http://b.example\'>b</a>');
   assert.deepEqual(anchors.map((a) => a.href), ["http://a.example/?q=1>2", "http://b.example"]);
+});
+
+// ---------- tricks found in the 2026-12-25 review ----------
+
+const BAD_LINK = "https://secure-login-verify.xyz/account";
+const encodedPhish = (extraHeader = "") =>
+  "Authentication-Results: mx.example; spf=fail; dkim=fail; dmarc=fail\n" +
+  "From: PayPal <a@evil.example>\nSubject: Notice\n" + extraHeader +
+  "Content-Type: text/html\nContent-Transfer-Encoding: base64\n\n" +
+  Buffer.from(`<a href="${BAD_LINK}">go</a>`).toString("base64");
+
+test("a backslash in a link does not hide the real website", () => {
+  const result = check('From: a <a@b.example>\nSubject: x\n\n<a href="https://secure-login-verify.xyz\\@paypal.com/login">https://paypal.com/login</a>');
+  assert.equal(result.level, "dangerous");
+  assert.match(result.reasons.join(" | "), /displayed address doesn't match/);
+});
+
+test("blank lines above the headers do not switch the checks off", () => {
+  assert.deepEqual(check("\n \n" + encodedPhish()), check(encodedPhish()));
+  assert.equal(check(encodedPhish()).level, "dangerous");
+});
+
+test("an unusual but allowed header name does not switch the checks off", () => {
+  assert.deepEqual(check(encodedPhish("X_Tag.1: yes\n")), check(encodedPhish()));
+});
+
+test("an address inside the sender's name is not taken as the real address", () => {
+  assert.equal(parseAddress('"PayPal <service@paypal.com>" <a@evil.example>').domain, "evil.example");
+  assert.match(ids('From: "PayPal <service@paypal.com>" <a@evil.example>\nSubject: x\n\nhello').join(), /mentions 'paypal'/);
+});
+
+test("an encoded sender name is decoded before the brand check", () => {
+  assert.equal(decodeEncodedWords("=?UTF-8?B?UGF5UGFs?="), "PayPal");
+  assert.equal(decodeEncodedWords("=?utf-8?Q?Pay=50al_Help?="), "PayPal Help");
+  assert.equal(decodeEncodedWords("=?utf-8?B?UGF5?= =?utf-8?B?UGFs?="), "PayPal");
+  assert.match(ids("From: =?UTF-8?B?UGF5UGFs?= <a@evil.example>\nSubject: x\n\nhello").join(), /mentions 'paypal'/);
+});
+
+test("links hidden with HTML entities or missing slashes are found and scored", () => {
+  for (const href of ["&#104;ttps://secure-login-verify.xyz/account", "https&colon;//secure-login-verify.xyz/account", "https:/secure-login-verify.xyz/account"]) {
+    const result = check(`From: a <a@b.example>\nSubject: x\n\n<a href="${href}">go</a>`);
+    assert.deepEqual(result.links.map((l) => l.url), [BAD_LINK], href);
+    assert.equal(result.level, "dangerous", href);
+  }
+  assert.equal(cleanHref("https:\\\\evil.example\\x"), "https://evil.example\\x");
+  assert.equal(decodeEntities("?a=1&copy=2 &bogus; &#x41;"), "?a=1&copy=2 &bogus; A");
+});
+
+test("one link written with &amp; is counted once", () => {
+  assert.equal(check('From: a <a@b.example>\nSubject: x\n\n<a href="https://example.com/?a=1&amp;b=2">go</a>').linkCount, 1);
+});
+
+test("real company senders are not called impostors", () => {
+  assert.deepEqual(ids("From: Facebook <security@facebookmail.com>\nSubject: x\n\nhello"), []);
+  assert.deepEqual(ids("From: Amazon.co.uk <a@amazon.co.uk>\nReply-To: b@marketplace.amazon.co.uk\nSubject: x\n\nhello"), []);
+});
+
+test("Reply-To on another customer's site at the same host is still a mismatch", () => {
+  assert.match(ids("From: a <a@one.github.io>\nReply-To: b@two.github.io\nSubject: x\n\nhello").join(), /Reply-To domain/);
+});
+
+test("a crafted From header is read quickly", () => {
+  const start = Date.now();
+  check("From: " + "<".repeat(190_000) + "\nSubject: x\n\nhello");
+  assert.ok(Date.now() - start < 1000);
 });

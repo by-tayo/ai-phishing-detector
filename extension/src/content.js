@@ -55,8 +55,9 @@
     };
   }
 
-  function sendNow() {
-    if (sends >= MAX_SENDS) return;
+  // force: a real form submission is always sent, even after a page has used up its sends.
+  function sendNow(force = false) {
+    if (sends >= MAX_SENDS && !force) return;
     sends += 1;
     lastSend = Date.now();
     api.runtime.sendMessage({ type: "page", snapshot: snapshot() }).catch(() => {});
@@ -82,15 +83,18 @@
     document.addEventListener("submit", (event) => {
       if (!event.isTrusted) return;
       const form = event.target;
-      if (form instanceof HTMLFormElement && form.querySelector('input[type="password"]')) sendNow();
+      if (form instanceof HTMLFormElement && form.querySelector('input[type="password"]')) sendNow(true);
     }, { capture: true, passive: true });
   }
 
+  // The timer is left running when more changes arrive. Restarting it on every change would mean that a page
+  // which never stops changing (a clock, a ticker) is never looked at again.
   function watchForLateLoginForms() {
-    let timer;
+    let timer = null;
     new MutationObserver(() => {
-      clearTimeout(timer);
+      if (timer) return;
       timer = setTimeout(() => {
+        timer = null;
         if (document.querySelector('input[type="password"]')) send();
       }, 700);
     }).observe(document.documentElement, { childList: true, subtree: true });
@@ -143,6 +147,11 @@
     }, { passive: true });
     document.addEventListener("scroll", () => { host.style.display = "none"; }, { passive: true, capture: true });
   }
+
+  // The worker asks for a fresh look when the address changed without a page load (history.pushState).
+  api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type === "get-snapshot") sendResponse({ url: location.href, snapshot: snapshot() });
+  });
 
   (async () => {
     const settings = { ...defaults, ...(await api.storage.sync.get(defaults)) };

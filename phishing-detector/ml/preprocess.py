@@ -47,10 +47,11 @@ SHARED_HOSTING = {
     "framer.app", "carrd.co", "jimdosite.com", "myshopify.com", "linktr.ee", "typeform.com",
     "app.link", "tumblr.com", "yolasite.com", "webs.com", "business.site", "hsforms.com",
     "digitaloceanspaces.com", "b-cdn.net", "cafe24.com", "site123.me", "mystrikingly.com",
+    "lnkd.in", "ow.ly", "rb.gy", "t.ly", "tiny.cc", "shorturl.at", "amzn.to", "telegra.ph", "jotform.com",
 }
 SHARED_HOSTS = {
     "sites.google.com", "docs.google.com", "drive.google.com", "forms.office.com",
-    "onedrive.live.com", "storage.cloud.google.com",
+    "onedrive.live.com", "storage.cloud.google.com", "script.google.com",
 }
 
 FEATURE_NAMES = [
@@ -62,7 +63,8 @@ FEATURE_NAMES = [
 
 
 def _parts(url: str):
-    url = (url or "").strip()
+    # Browsers read "\\" as "/", so "https://evil.example\\@paypal.com" opens evil.example.
+    url = (url or "").strip().replace("\\", "/")
     try:
         return urlsplit(url if "://" in url else "http://" + url)
     except ValueError:

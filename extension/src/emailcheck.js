@@ -82,7 +82,26 @@ export function stripTags(html) {
   return out.join("");
 }
 
+const NAMED_ENTITIES = { amp: "&", colon: ":", sol: "/", bsol: "\\", period: ".", commat: "@", quot: '"', apos: "'", lt: "<", gt: ">", tab: "\t", newline: "\n" };
+
+/** Decode the HTML entities that can hide a link, such as "&#104;ttps&colon;//". Unknown ones are left alone. */
+export function decodeEntities(text) {
+  return String(text || "").replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (whole, dec, hex, name) => {
+    if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
+    const code = dec ? Number(dec) : parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
+
+/** The address a browser would open for an href: entities decoded, and "https:/x" or "https:\\x" read as "https://x". */
+export function cleanHref(href) {
+  return decodeEntities(href).replace(/[\t\r\n]/g, "").trim().replace(/^(https?):[\\/]*/i, "$1://");
+}
+
 // ---------- reading the message ----------
+
+// The email standard allows any visible character except ":" in a header name.
+const HEADER_LINE = /^([!-9;-~]+):\s*(.*)$/;
 
 function splitHeaderBody(text) {
   const lines = text.split("\n");
@@ -91,13 +110,13 @@ function splitHeaderBody(text) {
   while (i < lines.length && lines[i].trim() !== "") {
     const line = lines[i];
     if (/^[ \t]/.test(line) && headerLines.length) headerLines[headerLines.length - 1] += " " + line.trim();
-    else if (/^[A-Za-z][A-Za-z0-9-]*:/.test(line)) headerLines.push(line);
+    else if (HEADER_LINE.test(line)) headerLines.push(line);
     else return { headers: new Map(), body: text, found: false };
     i += 1;
   }
   const headers = new Map();
   for (const line of headerLines) {
-    const match = /^([A-Za-z][A-Za-z0-9-]*):\s*(.*)$/.exec(line);
+    const match = HEADER_LINE.exec(line);
     const name = match[1].toLowerCase();
     headers.set(name, [...(headers.get(name) || []), match[2]]);
   }
@@ -172,7 +191,8 @@ function textOf(headers, body, depth, flags) {
 
 /** @returns {{headers: Map, body: string, hasHeaders: boolean, undecoded: boolean}} */
 export function parseMessage(raw) {
-  const text = String(raw || "").slice(0, MAX_INPUT_CHARS).replace(/\r\n?/g, "\n");
+  // Blank lines pasted above the headers would otherwise look like the end of the headers.
+  const text = String(raw || "").slice(0, MAX_INPUT_CHARS).replace(/\r\n?/g, "\n").replace(/^\s+/, "");
   const split = splitHeaderBody(text);
   const known = ["from", "to", "subject", "date", "reply-to", "received", "authentication-results", "message-id", "content-type", "mime-version"];
   const hasHeaders = split.found && known.some((name) => split.headers.has(name));
@@ -185,11 +205,24 @@ export function parseMessage(raw) {
 
 // ---------- pieces of the checks ----------
 
+/** Decode "=?UTF-8?B?UGF5UGFs?=" (how email headers carry non-English names) to the text a mail app shows. */
+export function decodeEncodedWords(value) {
+  return String(value || "")
+    .replace(/(\?=)\s+(=\?)/g, "$1$2")
+    .replace(/=\?([^?\s]+)\?([bq])\?([^?]*)\?=/gi, (whole, charset, kind, data) => {
+      const isBase64 = kind.toLowerCase() === "b";
+      const decoded = decodeBody(isBase64 ? data : data.replace(/_/g, " "), isBase64 ? "base64" : "quoted-printable", charset.split("*")[0]);
+      return decoded.undecoded ? whole : decoded.text;
+    });
+}
+
 export function parseAddress(value) {
   const text = String(value || "").trim();
-  const angle = /^(.*?)<([^>]*)>/.exec(text);
-  const name = (angle ? angle[1] : "").trim().replace(/^"|"$/g, "").trim();
-  const address = (angle ? angle[2] : text).trim().toLowerCase();
+  // The last <...> is the address: in '"PayPal <service@paypal.com>" <a@evil.example>' the first one is only part of the name.
+  const close = text.lastIndexOf(">");
+  const open = close === -1 ? -1 : text.lastIndexOf("<", close);
+  const name = decodeEncodedWords((open === -1 ? "" : text.slice(0, open)).trim().replace(/^"|"$/g, "").trim());
+  const address = (open === -1 ? text : text.slice(open + 1, close)).trim().toLowerCase();
   const domain = address.includes("@") ? address.split("@").at(-1).trim() : "";
   return { name, address, domain };
 }
@@ -259,7 +292,8 @@ export function findAnchors(html) {
   return anchors;
 }
 
-function brandMatches(brand, foldedName) {
+/** Is the brand in this lower-case text? Short brands must be a whole word, so "first" is not the IRS. */
+export function brandMatches(brand, foldedName) {
   if (brand.length > 5) return foldedName.includes(brand);
   return new RegExp(`(^|[^a-z0-9])${brand.replace(/[^a-z0-9 ]/g, "")}([^a-z0-9]|$)`).test(foldedName);
 }
@@ -285,7 +319,16 @@ export function analyzeEmail(raw, { scorer, brandDomains }) {
   const from = parseAddress(first(headers, "from"));
   const replyTo = parseAddress(first(headers, "reply-to"));
 
-  if (replyTo.domain && from.domain && replyTo.domain !== from.domain) {
+  const siteOf = (url) => {
+    try {
+      return scorer.siteKey(url);
+    } catch {
+      return "";
+    }
+  };
+
+  // Compared by site, so marketplace.amazon.co.uk and amazon.co.uk count as the same sender.
+  if (replyTo.domain && from.domain && siteOf(`http://${replyTo.domain}`) !== siteOf(`http://${from.domain}`)) {
     add("replyToMismatch", POINTS.replyToMismatch, `Reply-To domain (${replyTo.domain}) differs from From domain (${from.domain})`);
   }
 
@@ -309,21 +352,15 @@ export function analyzeEmail(raw, { scorer, brandDomains }) {
     add("genericGreeting", POINTS.genericGreeting, "Generic greeting used instead of your name");
   }
 
-  const urls = extractUrls(body);
+  const anchors = findAnchors(body).map(({ href, inner }) => ({ href: cleanHref(href), inner: decodeEntities(stripTags(inner)) }));
+  const urls = [...new Set([...extractUrls(decodeEntities(body)), ...anchors.flatMap(({ href }) => extractUrls(href))])];
   if (urls.length > MAX_LINKS_SCORED) {
     add("tooManyLinks", POINTS.tooManyLinks, `Unusually many distinct links (${urls.length}); only the first ${MAX_LINKS_SCORED} were scored`);
   }
 
-  const siteOf = (url) => {
-    try {
-      return scorer.siteKey(url);
-    } catch {
-      return "";
-    }
-  };
   let mismatched = 0;
-  for (const { href, inner } of findAnchors(body)) {
-    const shown = extractUrls(stripTags(inner))[0];
+  for (const { href, inner } of anchors) {
+    const shown = extractUrls(inner)[0];
     if (!shown) continue;
     const a = siteOf(shown);
     const b = siteOf(href);

@@ -130,9 +130,10 @@ export function portOf(netloc) {
   return value;
 }
 
-/** Mirrors preprocess._parts: schemeless input is parsed as http://, unparseable input as http://invalid. */
+/** Mirrors preprocess._parts: schemeless input is parsed as http://, unparseable input as http://invalid.
+ *  Browsers read "\" as "/", so "https://evil.example\@paypal.com" opens evil.example and must be split that way. */
 export function parts(url) {
-  const text = (url || "").trim();
+  const text = (url || "").trim().replaceAll("\\", "/");
   let split;
   try {
     split = urlsplit(text.includes("://") ? text : "http://" + text);

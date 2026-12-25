@@ -65,7 +65,7 @@ On the same 56 hand-written emails it flags 13 of 18 phishing emails at "suspici
 | `src/background.js` | Service worker: scoring, per-tab results, badge |
 | `src/content.js` | Reads the page, shows hover badges |
 | `popup/`, `options/` | Extension UI |
-| `scripts/build.mjs` | Builds per-browser manifests |
+| `scripts/build.mjs` | Builds `dist/chrome` |
 | `scripts/eval-emails.mjs` | Measures the email check on the hand-written email set |
 | `scripts/make-icons.mjs` | Generates `icons/` (no dependencies) |
 | `PRIVACY.md` | Privacy policy |

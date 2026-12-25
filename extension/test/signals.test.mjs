@@ -210,3 +210,16 @@ test("combine: the no-reason line is not added when a reason exists or the score
   assert.deepEqual(combine({ probability: 0.2, known: false, reasons: [] }, []).reasons, []);
   assert.deepEqual(combine({ probability: 0.2, known: false, reasons: [] }, [{ points: 50, reason: "Page reason" }]).reasons, ["Page reason"]);
 });
+
+test("ordinary words that contain a brand name are not brand mentions", () => {
+  for (const title of ["First National Bank - Sign in", "Purchase portal login", "Pineapple Records login"]) {
+    assert.deepEqual(ids(page({ title, hasPasswordField: true })), [], title);
+  }
+  assert.ok(ids(page({ title: "Chase - Sign in", hasPasswordField: true })).includes("brandTitleMismatch"));
+});
+
+test("link shorteners and public form or page builders are never treated as well-known sites", () => {
+  for (const host of ["lnkd.in", "ow.ly", "rb.gy", "t.ly", "tiny.cc", "shorturl.at", "amzn.to", "telegra.ph", "jotform.com", "script.google.com"]) {
+    assert.equal(scorer.knownDomain(`https://${host}/x`), false, host);
+  }
+});

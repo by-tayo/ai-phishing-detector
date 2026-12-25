@@ -283,3 +283,46 @@ def test_short_brand_names_inside_other_words_are_not_impersonation(name):
 def test_brand_names_in_a_sender_name_are_still_flagged_when_the_domain_is_unrelated(name):
     result = analyze_email(f"From: {name} <hello@desk.example>\nSubject: Hi\n\nHello.")
     assert any("Sender name mentions" in reason for reason in result["reasons"])
+
+
+# ---------- tricks found in the 2026-12-25 review ----------
+
+
+def _reasons(headers, body="hello"):
+    return " | ".join(analyze_email(f"{headers}\nSubject: x\n\n{body}")["reasons"])
+
+
+def test_blank_lines_above_the_headers_do_not_hide_the_sender():
+    assert analyze_email("\n\n" + PHISHING_EMAIL) == analyze_email(PHISHING_EMAIL)
+
+
+def test_encoded_sender_name_is_decoded_before_the_brand_check():
+    assert "Paypal" in _reasons("From: =?UTF-8?B?UGF5UGFs?= <a@evil.example>")
+    assert _reasons("From: =?no-such-charset?B?UGF5?= <a@evil.example>") == ""
+
+
+@pytest.mark.parametrize("href", [
+    "&#104;ttps://evil.example/a", "https&colon;//evil.example/a", "https:/evil.example/a",
+])
+def test_disguised_links_are_found(href):
+    result = analyze_email(f'From: a <a@b.example>\nSubject: x\n\n<a href="{href}">go</a>')
+    assert result["urls"] == ["https://evil.example/a"]
+
+
+def test_entity_decoding_keeps_ordinary_query_strings():
+    result = analyze_email("From: a <a@b.example>\nSubject: x\n\nhttps://example.com/?a=1&copy=2")
+    assert result["urls"] == ["https://example.com/?a=1&copy=2"]
+
+
+def test_backslash_does_not_hide_a_mismatched_link():
+    html = '<a href="https://evil.example\\@paypal.com/login">https://paypal.com/login</a>'
+    assert len(find_mismatched_links(html)) == 1
+
+
+def test_real_company_senders_are_not_called_impostors():
+    assert _reasons("From: Facebook <security@facebookmail.com>") == ""
+    assert _reasons("From: Amazon.co.uk <a@amazon.co.uk>\nReply-To: b@marketplace.amazon.co.uk") == ""
+
+
+def test_reply_to_on_another_shared_hosting_site_is_still_a_mismatch():
+    assert "Reply-To domain" in _reasons("From: a <a@one.github.io>\nReply-To: b@two.github.io")
