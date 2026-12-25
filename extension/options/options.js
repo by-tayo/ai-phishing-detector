@@ -1,4 +1,5 @@
 import { api, getSettings } from "../src/api.js";
+import { LIST_ORIGINS } from "../src/phishlist.js";
 
 const list = document.getElementById("allowlist");
 const empty = document.getElementById("empty");
@@ -29,3 +30,30 @@ for (const key of ["pageAnalysis", "hoverBadges", "downloadChecks"]) {
   box.onchange = () => api.storage.sync.set({ [key]: box.checked });
 }
 renderAllowlist();
+
+// Chrome's own permission is the on switch, so there is no separate setting that could disagree with it.
+const listBox = document.getElementById("phishList");
+const listStatus = document.getElementById("phishListStatus");
+
+async function renderPhishList(update = false) {
+  listBox.checked = await api.permissions.contains({ origins: LIST_ORIGINS });
+  if (!listBox.checked) {
+    listStatus.textContent = "";
+    return;
+  }
+  if (update) listStatus.textContent = "Downloading the list…";
+  const status = await api.runtime.sendMessage({ type: "phish-list", update }).catch(() => null);
+  if (!listBox.checked) return;
+  if (!status?.count && !update) return renderPhishList(true); // on, but nothing downloaded yet
+  listStatus.textContent = status?.count
+    ? `${status.count.toLocaleString()} reported pages, downloaded ${new Date(status.updated).toLocaleString()}. List: PhishTank.`
+    : "The list could not be downloaded. PhishSeeker will try again later.";
+}
+
+listBox.onchange = async () => {
+  const wanted = listBox.checked;
+  if (wanted) await api.permissions.request({ origins: LIST_ORIGINS });
+  else await api.permissions.remove({ origins: LIST_ORIGINS });
+  await renderPhishList(wanted);
+};
+renderPhishList();

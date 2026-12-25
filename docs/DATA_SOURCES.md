@@ -10,7 +10,7 @@ Downloaded data is never committed (`*.csv` is in `.gitignore`). The build scrip
 |---|---|---|---|
 | [pirocheto/phishing-url](https://huggingface.co/datasets/pirocheto/phishing-url) (Hannousse & Yahiouche, 2021) | Training the current URL model | CC BY 4.0 | Yes, by commit |
 | [zefang-liu/phishing-email-dataset](https://huggingface.co/datasets/zefang-liu/phishing-email-dataset), a copy of "Phishing Email Detection" by Kaggle user Cyber Cop | Training the current email model | LGPL-3.0 | Yes, by commit |
-| [PhishTank](https://phishtank.org/) | New URL set, phishing half | Its FAQ says the data is free, including for commercial use. It does not spell out redistribution, so the data is not redistributed here | No, only the current list is published. Each build records the file's SHA-256 |
+| [PhishTank](https://phishtank.org/) | New URL set, phishing half. PhishSeeker can also download it directly, if the user turns that on | Its FAQ says the data is free, including for commercial use. It does not spell out redistribution, so the data is not redistributed here | No, only the current list is published. Each build records the file's SHA-256 |
 | [Tranco](https://tranco-list.eu/list/P5W4J) | New URL set, legitimate half | Free to download. It combines lists with their own terms, including one that is CC BY-NC 4.0 | Yes, list P5W4J |
 | [Phishing Email Curated Datasets](https://doi.org/10.5281/zenodo.8339691) (Champa, Rabbi and Zibran) | New email set | CC BY 4.0 | Yes, by MD5 |
 | [OpenPhish community feed](https://openphish.com/terms.html) | Testing only (`evaluate_live_feed.py`) and the live check | Personal, non-commercial use; no redistribution and no derivative works | No |

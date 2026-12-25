@@ -96,7 +96,7 @@ The extension never contacts the backend. It scores everything on-device, and it
 | D | A crafted email makes the email check slow | Anchors and tags are found with single-pass scanners, links scored are capped at 200, and tests time crafted inputs (nested `<a`, `<<<<`, repeated `http://`) | Not tested at scale in a real browser |
 | I | One tab reads or overwrites another tab's result | `get-result` answers only the popup page | PS-04 (fixed) |
 | D | Many `score-url` messages | Input length capped at 2,048; at most 30 per tab per 10 s | PS-03 (fixed) |
-| E | Remote code | None: no remote scripts, no network, Manifest V3 default content security policy | |
+| E | Remote code | None: no remote scripts, no network by default (the optional PhishTank list is read as text, never run), Manifest V3 default content security policy | |
 
 ### 4.3 Popup, options and storage
 

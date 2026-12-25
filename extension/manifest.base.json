@@ -2,11 +2,15 @@
   "manifest_version": 3,
   "name": "PhishSeeker",
   "version": "0.1.0",
-  "description": "Warns about phishing links and pages using an on-device model. Nothing leaves your browser.",
+  "description": "Warns about phishing links and pages using an on-device model. The pages you visit are never sent anywhere.",
   "permissions": [
     "storage",
     "activeTab",
     "downloads"
+  ],
+  "optional_host_permissions": [
+    "https://data.phishtank.com/*",
+    "https://cdn.phishtank.com/*"
   ],
   "content_scripts": [
     {
