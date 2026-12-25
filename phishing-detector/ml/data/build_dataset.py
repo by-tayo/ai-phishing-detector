@@ -5,6 +5,8 @@ import pandas as pd
 from datasets import load_dataset
 
 OUT = Path(__file__).resolve().parent / "final_dataset.csv"
+# Pinned so a later change to the Hugging Face copy cannot change the training data unnoticed.
+REVISION = "1375d450d4540205ac11781b807249c9509739cd"
 
 
 def _split(url: str):
@@ -25,7 +27,7 @@ def has_path(url: str) -> bool:
 
 
 def main() -> None:
-    ds = load_dataset("pirocheto/phishing-url")
+    ds = load_dataset("pirocheto/phishing-url", revision=REVISION)
     df = pd.concat([ds[split].to_pandas()[["url", "status"]] for split in ds], ignore_index=True)
 
     df["url"] = df["url"].astype(str).str.strip()

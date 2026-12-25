@@ -14,7 +14,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EMAIL_MODEL_PATH = os.path.join(BASE_DIR, "email_phishing_model.pkl")
 EMAIL_VECTORIZER_PATH = os.path.join(BASE_DIR, "email_vectorizer.pkl")
 
-# The text model was trained on Enron (about 2001) vs. Nazario phishing, and on
+# The text model was trained mostly on old spam vs. old legitimate mail, and on
 # modern email (ml/data/modern_email_eval.jsonl) it is close to a coin flip
 # (AUC 0.59), while link scores (0.84) and heuristics (0.74) carry real signal.
 # So the text model gets the smallest vote. See ml/evaluate_modern_email.py.
