@@ -61,10 +61,9 @@ Training, Docker, the dashboard and the API reference are in [`docs/DETAILS.md`]
 
 ## Credits
 
-* [by-tayo](https://github.com/by-tayo): owner and maintainer.
-* [summer-waves](https://github.com/summer-waves): collaborator, who made the first commit and contributed to the first version.
-* [Claude](https://claude.com/claude-code), an AI model by Anthropic: wrote a large share of the code, tests, test emails and documentation. Many of those commits are marked in the history.
-* Data: Hannousse and Yahiouche, Kaggle user Cyber Cop, Champa, Rabbi and Zibran, PhishTank, OpenPhish and Tranco.
+* **People:** [TAYO](https://github.com/by-tayo) and [Summer Waves](https://github.com/summer-waves).
+* **Data:** Hannousse and Yahiouche (2021), Phishing Email Detection by Kaggle user Cyber Cop, Phishing Email Curated Datasets by Champa, Rabbi and Zibran, PhishTank, OpenPhish and Tranco.
+* **Tools:** Python, scikit-learn, XGBoost, FastAPI, Plotly Dash, tldextract, Docker, GitHub Actions and Chrome's extension platform (Manifest V3).
 
 ## License
 
