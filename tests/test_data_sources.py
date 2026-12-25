@@ -1,10 +1,13 @@
 """The dataset builders' selection rules and the committed rewritten test set. No downloads."""
 import gzip
+import io
 import re
+import tarfile
 
 import pytest
 
 from ml.data import build_email_sources as emails
+from ml.data import build_link_sources as links
 from ml.data import build_url_sources as urls
 from ml.evaluate_modern_email import evaluate, load
 from ml.evaluate_new_sources import load_rewritten
@@ -30,6 +33,18 @@ def test_one_website_cannot_dominate():
 def test_only_verified_phishtank_urls_are_used():
     data = gzip.compress(b"phish_id,url,verified\n1,http://a.example/,yes\n2,http://b.example/,no\n")
     assert urls.read_phishtank(data) == ["http://a.example/"]
+
+
+def test_links_are_read_from_markdown_files_only():
+    files = {"list/README.md": b"[a](https://a.example/page) and [b](http://b.example/x?y=1)",
+             "list/.github/NOTES.md": b"[c](https://c.example/)", "list/run.py": b"[d](https://d.example/)"}
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    assert links.read_archive(buffer.getvalue()) == {"https://a.example/page", "http://b.example/x?y=1"}
 
 
 def test_spam_rows_and_near_copies_are_dropped():

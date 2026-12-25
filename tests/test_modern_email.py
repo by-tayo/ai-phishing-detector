@@ -24,9 +24,11 @@ def test_combined_verdict_catches_most_modern_phishing_with_links(report):
 
 
 def test_text_model_alone_is_not_trusted_on_modern_email(report):
-    """Documents the finding: the text model alone raises many false alarms on modern mail.
+    """Documents why the text model has the smallest vote: alone it does worse than the combined verdict.
 
-    If this starts failing, the text model has improved: revisit TEXT_WEIGHT in predict_email.py.
+    Until the 2026-12-25 retraining it flagged 24 of the 38 legitimate emails; now it flags 8 and misses 8 of the
+    18 phishing ones. If this starts failing, revisit TEXT_WEIGHT in predict_email.py, on a larger set than this.
     """
-    r = report["text_only"]
-    assert r["false_alarms"] / r["legit"] > 0.3
+    alone, combined = report["text_only"], report["combined"]
+    assert alone["false_alarms"] > combined["false_alarms"]
+    assert alone["caught"] < combined["caught"]

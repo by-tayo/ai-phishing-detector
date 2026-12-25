@@ -1,36 +1,84 @@
 {
-  "dataset": "Hannousse & Yahiouche (2021) via Hugging Face pirocheto/phishing-url (CC BY 4.0)",
-  "urls": 11429,
-  "websites": 6634,
+  "dataset": "Hannousse & Yahiouche (2021), PhishTank, Tranco and two curated link lists (docs/DATA_SOURCES.md)",
+  "urls": 29451,
+  "websites": 19166,
   "split": "grouped by registered domain; no website in both train and test",
   "model": "logistic_regression",
   "cross_validation": {
-    "logistic_regression": {
-      "f1_mean": 0.911,
-      "f1_std": 0.0241
-    },
-    "xgboost": {
-      "f1_mean": 0.9043,
-      "f1_std": 0.0331
-    }
+    "f1_mean": 0.8824,
+    "f1_std": 0.019
   },
   "held_out_test": {
-    "accuracy": 0.9075,
-    "precision": 0.9067,
-    "recall": 0.8793,
-    "f1": 0.8928,
-    "test_urls": 2120,
-    "false_positives": 84,
-    "false_negatives": 112
+    "accuracy": 0.9193,
+    "precision": 0.9124,
+    "recall": 0.8671,
+    "f1": 0.8892,
+    "test_urls": 6953,
+    "false_positives": 216,
+    "false_negatives": 345
   },
   "held_out_test_with_known_domains": {
-    "accuracy": 0.9123,
-    "precision": 0.9178,
-    "recall": 0.8782,
-    "f1": 0.8976,
-    "known_domain_urls": 221,
-    "false_positives": 73,
-    "false_negatives": 113
+    "accuracy": 0.9169,
+    "precision": 0.9204,
+    "recall": 0.8509,
+    "f1": 0.8843,
+    "known_domain_urls": 446,
+    "false_positives": 191,
+    "false_negatives": 387
+  },
+  "held_out_errors_by_source": {
+    "benchmark_2021_false_alarms": {
+      "count": 57,
+      "of": 1064,
+      "rate": 0.0536
+    },
+    "benchmark_2021_missed": {
+      "count": 105,
+      "of": 933,
+      "rate": 0.1125
+    },
+    "links_false_alarms": {
+      "count": 79,
+      "of": 1621,
+      "rate": 0.0487
+    },
+    "phishtank_missed": {
+      "count": 282,
+      "of": 1662,
+      "rate": 0.1697
+    },
+    "tranco_false_alarms": {
+      "count": 55,
+      "of": 1673,
+      "rate": 0.0329
+    }
+  },
+  "held_out_errors_by_source_2021_set_only": {
+    "benchmark_2021_false_alarms": {
+      "count": 36,
+      "of": 1064,
+      "rate": 0.0338
+    },
+    "benchmark_2021_missed": {
+      "count": 134,
+      "of": 933,
+      "rate": 0.1436
+    },
+    "links_false_alarms": {
+      "count": 307,
+      "of": 1621,
+      "rate": 0.1894
+    },
+    "phishtank_missed": {
+      "count": 364,
+      "of": 1662,
+      "rate": 0.219
+    },
+    "tranco_false_alarms": {
+      "count": 206,
+      "of": 1673,
+      "rate": 0.1231
+    }
   },
   "hard_cases_correct": "11/11"
 }

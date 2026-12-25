@@ -1,8 +1,8 @@
 """How much of today's phishing does the URL model catch?
 
-The URL model was trained on a 2021 dataset. This scores the current OpenPhish
-feed (URLs the model has never seen) so the effect of the dataset's age is a
-number you can re-measure, not a guess. It measures recall only: the feed has
+This scores the current OpenPhish feed, which is never used for training. The
+PhishTank part of the training data can hold other pages of the same websites, so
+the result is a little kinder than a test on websites the model never saw. It measures recall only: the feed has
 no legitimate URLs, and it reflects what OpenPhish happens to detect.
 
 Run from the repo root:  python phishing-detector/ml/evaluate_live_feed.py

@@ -13,11 +13,10 @@ updates:
         patterns:
           - "*"
     # The saved models (*.pkl) were trained with these versions, and loading a pickle under a different
-    # scikit-learn, xgboost or pandas can warn or break. Upgrade them together with a retrain, then delete
-    # these three entries.
+    # scikit-learn or pandas can warn or break. Upgrade them together with a retrain, then delete
+    # these two entries.
     ignore:
       - dependency-name: scikit-learn
-      - dependency-name: xgboost
       - dependency-name: pandas
     # Major upgrades (dash-bootstrap-components 2.x changes the dashboard's components; datasets 5.x changes
     # how the training data is downloaded). Upgrade them on purpose, with the dashboard and the dataset

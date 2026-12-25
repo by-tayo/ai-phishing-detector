@@ -14,10 +14,10 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EMAIL_MODEL_PATH = os.path.join(BASE_DIR, "email_phishing_model.pkl")
 EMAIL_VECTORIZER_PATH = os.path.join(BASE_DIR, "email_vectorizer.pkl")
 
-# The text model was trained mostly on old spam vs. old legitimate mail, and on
-# modern email (ml/data/modern_email_eval.jsonl) it is close to a coin flip
-# (AUC 0.59), while link scores (0.84) and heuristics (0.74) carry real signal.
-# So the text model gets the smallest vote. See ml/evaluate_modern_email.py.
+# On modern email (ml/data/modern_email_eval.jsonl) the text model alone flags 8 of
+# 38 legitimate emails and misses 8 of 18 phishing ones, so it gets the smallest
+# vote. The weights were set before the 2026-12-25 retraining and left alone: 56
+# emails are too few to tune on again. See ml/evaluate_modern_email.py.
 TEXT_WEIGHT = 0.2
 LINK_WEIGHT = 0.5
 HEURISTIC_WEIGHT = 0.3

@@ -9,7 +9,6 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
 )
-from sklearn.model_selection import train_test_split
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
@@ -18,15 +17,14 @@ from model_integrity import load_verified
 ML_DIR = Path(__file__).resolve().parent
 METRICS_OUT = ML_DIR / "email_model_metrics.json"
 
-# The model only works with the vectorizer it was trained with. Fitting a new one puts the words in different
-# columns, which made this script print about 76% for a model that scores 97%.
+# The model only works with the vectorizer it was trained with, so load both. Never fit a new one here.
 model = load_verified(ML_DIR / "email_phishing_model.pkl")
 vectorizer = load_verified(ML_DIR / "email_vectorizer.pkl")
 
-# The same rows and split as train_email.py.
-df = pd.read_csv(ML_DIR / "data" / "email_dataset.csv").dropna(subset=["text", "label"])
-_, test_text, _, y_test = train_test_split(df["text"], pd.to_numeric(df["label"]), test_size=0.2, random_state=42)
-X_test = vectorizer.transform(test_text)
+# The rows train_email.py leaves out. evaluate_new_sources.py shows the same rows source by source.
+df = pd.read_csv(ML_DIR / "data" / "email_sources_dataset.csv")
+test = df[df["split"] == "test"]
+X_test, y_test = vectorizer.transform(test["text"]), test["label"]
 
 y_pred = model.predict(X_test)
 
@@ -47,7 +45,7 @@ METRICS_OUT.write_text(json.dumps({
     "recall": recall,
     "f1": f1,
     "test_emails": len(y_test),
-}, indent=2))
+}, indent=2) + "\n")
 
 cm = confusion_matrix(y_test, y_pred)
 sns.heatmap(
@@ -62,5 +60,4 @@ plt.title("Confusion Matrix — Email Text Detector")
 plt.ylabel("Actual")
 plt.xlabel("Predicted")
 plt.tight_layout()
-plt.savefig("confusion_matrix_email_text.png")
-plt.show()
+plt.savefig(ML_DIR.parent / "confusion_matrix_email_text.png")

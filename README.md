@@ -8,31 +8,38 @@ A phishing detector for links, web pages and emails. It has three parts:
 * **A FastAPI service** that scores URLs and emails, with a small Plotly Dash dashboard.
 * **The training and test code** behind it: a scikit-learn logistic regression for URLs, a text model for emails, and hand-written rules.
 
-![PhishSeeker showing a link's risk on hover, explaining a dangerous page, and checking a pasted email](images/PhishSeeker_Demo.gif)
+![PhishSeeker showing a link's risk on hover, explaining a risky page, and checking a pasted email](images/PhishSeeker_Demo.gif)
 
 *Recorded in Chrome on made-up test pages. The popup is placed over the page it describes.*
 
 ## Three things this project found
 
 1. **A 99.98% score was a data shortcut.** The first model had learned how the dataset was formatted, not phishing. It was removed, the data was rebuilt, and the URL model is now tested only on websites it never saw in training.
-2. **The email "phishing" data was mostly spam.** 93% of its distinct phishing emails match ordinary spam in public collections. That helps explain why the text model does badly on modern email, so it gets the smallest vote in the verdict.
-3. **Simple tricks still work.** Moving a caught phishing page to free shared hosting cut detection to 37.1%. The results are published in [the evasion tests](docs/EVASION_RESULTS.md).
+2. **The email "phishing" data was mostly spam.** 93% of its distinct phishing emails match ordinary spam in public collections. The email model is now trained on real phishing instead. It raises fewer false alarms but misses more reworded phishing, so it still gets the smallest vote in the verdict.
+3. **Simple tricks still work.** Moving a caught phishing page to free shared hosting cuts detection to 44.7%. The results are published in [the evasion tests](docs/EVASION_RESULTS.md).
 
 ## Results
 
+The models were retrained on 2026-12-25 with newer phishing links, ordinary links and real phishing emails. Each cell shows before, then after.
+
 | Test | Phishing missed | Legitimate wrongly flagged |
 |---|---|---|
-| URLs from websites not seen in training (2,120) | 12.2% | 6.1% |
-| Newer URLs: PhishTank and Tranco (3,337) | 20.3% | 14.5% |
-| Modern test emails (56) | 6 of 18 | 1 of 38 |
+| 2021 links | 14.4%, now 11.2% | 3.4%, now 5.4% |
+| PhishTank links and popular home pages | 21.9%, now 17.0% | 12.3%, now 3.3% |
+| Ordinary links with paths | | 18.9%, now 4.9% |
+| **OpenPhish links, June to December 2026** | **25.0%, now 30.2% (worse)** | |
+| Modern test emails (56) | 6 of 18, now 5 of 18 | 1 of 38, now 1 of 38 |
+| **The same emails, reworded (74)** | **12 of 36, now 15 of 36 (worse)** | 0 of 38, now 0 of 38 |
 
-**What that means in real use:** if 1 in 100 links were phishing, only about 1 in 8 warnings on links would be right.
+All links are from websites the new model never saw in training. Sample sizes and the reasons for the worse numbers are in [the reference](docs/DETAILS.md#-ml-models--results).
+
+**What that means in real use:** if 1 in 100 links were phishing, only about 1 in 6 warnings on links would be right.
 
 ## Known limits
 
 * **Ordinary Google Docs, Drive, SharePoint and short links are often rated "likely phishing"**, because anyone can publish there and the model only sees the link.
-* The training URLs are from 2021, and the email test set is small.
-* Some settings were chosen on the same data used for testing, so the first and last rows above are slightly optimistic.
+* About 3 in 10 recent phishing links from new websites are missed, and so are 15 of 36 reworded phishing emails.
+* The email test sets are small and made up, and the email weights were chosen on the first one, so that row is slightly optimistic.
 * PhishSeeker warns. It never blocks a page.
 
 The full list is in [the reference](docs/DETAILS.md#-known-limitations).
@@ -62,9 +69,9 @@ Training, Docker, the dashboard and the API reference are in [`docs/DETAILS.md`]
 ## Credits
 
 * **People:** [TAYO](https://github.com/by-tayo) and [Summer Waves](https://github.com/summer-waves).
-* **Data:** Hannousse and Yahiouche (2021), Phishing Email Detection by Kaggle user Cyber Cop, Phishing Email Curated Datasets by Champa, Rabbi and Zibran, PhishTank, OpenPhish and Tranco.
-* **Tools:** Python, scikit-learn, XGBoost, FastAPI, Plotly Dash, tldextract, Docker, GitHub Actions and Chrome's extension platform (Manifest V3).
+* **Data:** Hannousse and Yahiouche (2021), Phishing Email Detection by Kaggle user Cyber Cop, Phishing Email Curated Datasets by Champa, Rabbi and Zibran, PhishTank, OpenPhish, Tranco, free-programming-books by the Free Ebook Foundation and its contributors, and public-apis.
+* **Tools:** Python, scikit-learn, FastAPI, Plotly Dash, tldextract, Docker, GitHub Actions and Chrome's extension platform (Manifest V3).
 
 ## License
 
-The code is [MIT](LICENSE). The datasets are not covered by it and keep their own terms. The email model was trained on an LGPL-3.0 dataset.
+The code is [MIT](LICENSE). The datasets are not covered by it and keep their own terms.

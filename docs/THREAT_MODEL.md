@@ -254,29 +254,30 @@ The limiter is in memory and per process, so it resets on restart and is not sha
 
 ### PS-10: Detection can be evaded (Info)
 
-The model caught 86.7% of one live OpenPhish sample (`docs/DETAILS.md`, 2026-12-18) and 74.7% of a different copy of the feed on 2026-12-19, so roughly one in eight to one in four current phishing URLs is missed, and the figure moves with the feed. The page rules are hand-set. This is a product limit, not a vulnerability, and the README's Known Limitations already covers it. The specific tricks that lower detection are measured in PS-11.
+After the 2026-12-25 retraining the model caught 88.2% of that day's OpenPhish feed, but only 69.8% of OpenPhish links from June to December 2026 on websites it had never seen (75.0% before the retraining). So roughly one in eight to three in ten current phishing URLs is missed, and the figure moves with the feed. The page rules are hand-set. This is a product limit, not a vulnerability, and the README's Known Limitations already covers it. The specific tricks that lower detection are measured in PS-11.
 
 ### PS-11: Cheap evasions of the URL model (Low)
 
-`ml/evasion_eval.py` takes live phishing URLs the detector already catches (224 of 300 in the 2026-12-19 run), applies one trick at a time, and counts how many are still caught. Full table: `docs/EVASION_RESULTS.md`.
+`ml/evasion_eval.py` takes live phishing URLs the detector already catches (262 of 297 in the 2026-12-25 run), applies one trick at a time, and counts how many are still caught. Full table: `docs/EVASION_RESULTS.md`.
 
-* **Moving the page to free shared hosting:** only 37.1% still caught. Most of the model's signal is in the host name, so a throwaway `name.github.io` site carries almost none.
-* **Wrapping the link in a well-known site's redirect:** 58.5% still caught.
-* **Adding a trailing dot or `www.` to the host:** 80.8% and 84.5% still caught. These are normalization gaps: the text features strip `www.`, but the host-length and dot-count features do not.
-* **Holding up:** upper-case hosts, `@` tricks, look-alike letters (punycode), padding the path with harmless words and tracking parameters (all 95% or better), and switching to https changed nothing.
+* **Moving the page to free shared hosting:** only 44.7% still caught (38.1% for the earlier model on the same list). Most of the model's signal is in the host name, so a throwaway `name.github.io` site carries almost none.
+* **Wrapping the link in a well-known site's redirect:** 91.6% still caught (57.8% before).
+* **Adding a trailing dot or `www.` to the host:** 95.4% and 98.7% still caught (81.1% and 82.9% before). These are normalization gaps: the text features strip `www.`, but the host-length and dot-count features do not.
+* **Holding up:** upper-case hosts, `@` tricks and switching to https changed nothing; padding the path with harmless words and tracking parameters kept 98% or more. Look-alike letters (punycode) slipped from 100% to 92.1% with the retrained model.
 * **Verified by:** running the harness on a copy of the public OpenPhish feed. It measures the URL model and known-site check only, not the page checks, and not false alarms.
-* **Fix:** normalize a trailing dot and `www.` before computing host features (needs the next retrain so the JavaScript port and the model stay in step), and weigh the path and page checks more heavily when a link is on shared hosting or inside a redirect. Re-run the harness after each change.
+* **Fix:** normalize a trailing dot and `www.` before computing host features (not done in the 2026-12-25 retraining; it needs another one so the JavaScript port and the model stay in step), and weigh the path and page checks more heavily when a link is on shared hosting or inside a redirect. Re-run the harness after each change.
 
 ### PS-12: The email verdict leans on links (Low)
 
-`ml/email_evasion_eval.py` takes the hand-written phishing emails the detector already catches (12 of 18) and applies one trick at a time. Full table: `docs/EMAIL_EVASION_RESULTS.md`. The set is tiny, so one email is about 8 percentage points: treat these as pointers.
+`ml/email_evasion_eval.py` takes the hand-written phishing emails the detector already catches (13 of 18) and applies one trick at a time. Full table: `docs/EMAIL_EVASION_RESULTS.md`. The set is tiny, so one email is about 8 percentage points: treat these as pointers.
 
-* **Removing every link:** 0 of 12 still caught (average score change -0.475). Link scoring has half the vote and takes the highest-scoring link, and on these 12 emails the wording and sender checks alone never made up the gap.
-* **Redirects and shared hosting:** wrapping links in a well-known site's redirect keeps 6 of 12, moving them to free shared hosting keeps 8 of 12, and all four edits together (everyday wording, a personal greeting, a plain sender name, a redirect) keep 4 of 12. These mirror the URL-model weaknesses in PS-11.
+* **Removing every link:** 0 of 13 still caught (average score change -0.459). Link scoring has half the vote and takes the highest-scoring link, and on these 13 emails the wording and sender checks alone never made up the gap.
+* **Redirects and shared hosting:** wrapping links in a well-known site's redirect keeps 7 of 13, moving them to free shared hosting keeps 9 of 13, and all four edits together (everyday wording, a personal greeting, a plain sender name, a redirect) keep 7 of 13. These mirror the URL-model weaknesses in PS-11.
+* **Padding and rewording:** a long ordinary paragraph keeps 10 of 13. Fully reworded phishing, tested separately, is missed 15 times in 36 (12 before the retraining).
 * **Wording tricks:** everyday synonyms for urgency phrases, invisible characters and look-alike letters all kept every applicable email caught, with small score drops (about -0.02 to -0.03). That does not show the keyword check is robust: on these emails the links decide the verdict, so wording barely matters either way.
 * **Holding up:** planted "SPF, DKIM and DMARC passed" headers (score change 0.000, as designed: only failures raise the score), HTML bodies and base64 bodies.
 * **Not tested:** removing the Reply-To header (none of the 18 emails has one), false alarms on legitimate mail, and anything beyond a small hand-written set.
-* **Partly addressed on the device:** the extension's "Check an email" combines evidence so that sender and wording checks can flag an email with no links. On the same 56 hand-written emails, with the extension's cut-off of 35, removing every link still left 5 of 13 caught emails flagged, a trusted redirect 11 of 13, shared hosting 11 of 13 and the four-edit combination 11 of 13 (`extension/README.md`). That is a rough comparison: the edits are random, the cut-off differs and the set is tiny. The API's verdict is unchanged.
+* **Partly addressed on the device:** the extension's "Check an email" combines evidence so that sender and wording checks can flag an email with no links. On the same 56 hand-written emails, with the extension's cut-off of 35, removing every link still left 5 of 13 caught emails flagged; a trusted redirect, shared hosting and the four-edit combination each left all 13 flagged (`extension/README.md`). That is a rough comparison: the edits are random, the cut-off differs and the set is tiny. The API's verdict is unchanged.
 * **Fix for the API:** unwrap known redirectors (such as `google.com/url?q=`) and score the inner link, give the sender and authentication checks more weight when an email has no links, and grow the test set with real mail before tuning any weights. Re-run the harness after each change.
 
 ### PS-13: A malformed URL caused a server error in `/check-live` (Low, fixed)
@@ -335,7 +336,7 @@ If the user turns it on, `extension/src/phishlist.js` downloads PhishTank's publ
 | Per-tab request limiter used by the worker | `extension/test/throttle.test.mjs` |
 | Download rules: disguised names, hidden characters, server type mismatch, plain http, dangerous links, trusted sites, odd input | `extension/test/downloadcheck.test.mjs` |
 | Real Chrome: late login form, made-up versus real hover, popup reading a result, "Trust this site", download warnings (badge, list, trusted site, settings switch) | `extension/scripts/browser_check.py` (run by hand, not in CI) |
-| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 244 tests in total, and the extension has 122) |
+| API, email heuristics, authentication parsing, rate limiter, live check | `tests/` (the Python suite is 245 tests in total, and the extension has 122) |
 
 **Tried by hand once (Chrome, 2026-12-19):** the badge and popup on a normal site and on a local test page, which exercised `content.js` and `background.js`, and the "Check an email" page with one made-up phishing email (page to worker and back). **Real-browser script (Chrome, 2026-12-19):** `browser_check.py` loads the built extension in headless Chrome and checks PS-02 and PS-03 (it fails on the old content script and passes on the new one), the hover badge, the popup reading a result, "Trust this site" and the download warnings (a document-named program is warned about, an ordinary document is not, trusted sites and the settings switch are respected; run against the build from `main` it fails the warning checks). Chrome headless saves downloads under random names, so that script also relies on the link's file name; the file-name rules themselves are covered by the unit tests. It needs Chrome and Playwright, so it is not part of CI. **Browsers:** Chrome only; there is no Firefox build. **Not tested:** adversarial or fuzzed inputs beyond the unit tests, a compromised content script, and load behavior of the API. PS-01 and PS-06 have regression tests.
 

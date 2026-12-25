@@ -1,6 +1,6 @@
 """Build a second URL dataset from PhishTank (phishing) and Tranco (legitimate).
 
-It is kept apart from final_dataset.csv so the two can be compared before either is used to retrain.
+train.py adds it to final_dataset.csv. It stays a separate file so each source can be tested on its own.
 Sources, terms and known weaknesses are in docs/DATA_SOURCES.md.
 
 Run from the repo root:  python phishing-detector/ml/data/build_url_sources.py
