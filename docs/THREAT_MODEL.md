@@ -4,7 +4,7 @@ Security review of the AI Phishing Detector: the PhishSeeker browser extension, 
 
 * **Reviewed:** 2026-12-18, commit on `main` after PR #2. Updated 2026-12-25 for the new page checks and the optional PhishTank list (PS-15)
 * **Method:** STRIDE per component, a code review of every place that handles untrusted input, and targeted checks run against the real code. Each finding below says how it was verified.
-* **Scope note:** this is a self-review by the project, done with help from Claude, not an independent audit. Things I did not assess are listed at the end.
+* **Scope note:** this is a self-review, not an independent audit. Things I did not assess are listed at the end.
 
 ## 1. What is being protected
 

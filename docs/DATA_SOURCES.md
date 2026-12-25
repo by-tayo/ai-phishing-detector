@@ -56,7 +56,7 @@ So most of what the current text model learned to call "phishing" is ordinary sp
 
 74 rewrites of the 56 hand-written modern emails. Each of the 18 phishing emails has a calm, professional version and a short, casual one, without the usual pressure phrases. Each of the 38 legitimate emails has one paraphrase, so false alarms are measured too. The sender and links are the same as in the source email, so only the wording changes. All domains used for phishing end in `.example`.
 
-The rewrites were written by an AI model (Claude), so they show how the detector handles polished, AI-written wording. They are not real attacks, and the set is small. Never train on this file.
+The rewrites are AI-written, so they show how the detector handles polished, AI-written wording. They are not real attacks, and the set is small. Never train on this file.
 
 ## Results of the current models
 
